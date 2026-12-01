@@ -80,8 +80,7 @@ This prints:
 
 The training file keeps both sessions of each training participant. With the
 default ``longitudinal=False``, the test file keeps only the baseline session
-of each held-out participant. Use the generated files inside the ``with`` block,
-which removes the temporary directory when it ends.
+of each held-out participant.
 
 Both functions support two important options:
 
