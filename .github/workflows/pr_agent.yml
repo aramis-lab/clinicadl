@@ -23,6 +23,8 @@ jobs:
       - agent
     steps:
       - name: Check PR-Agent installation
+        env:
+          PR_AGENT_VERSION: "0.51.0"
         run: |
           VENV="$RUNNER_TEMP/../../venv/pr-agent"
 
@@ -31,7 +33,7 @@ jobs:
           fi
           if ! "$VENV/bin/python" -m pip show pr-agent >/dev/null 2>&1; then
             "$VENV/bin/python" -m pip install --upgrade pip
-            "$VENV/bin/python" -m pip install pr-agent
+            "$VENV/bin/python" -m pip install "pr-agent[github]==$PR_AGENT_VERSION"
           fi
           # to make the variable available to subsequent steps
           echo "VENV=$VENV" >> "$GITHUB_ENV"
