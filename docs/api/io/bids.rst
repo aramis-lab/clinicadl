@@ -21,15 +21,16 @@ File types
 .. autosummary::
     :toctree: ../generated/
     :nosignatures:
-    :template: autosummary/config_with_methods.rst
+    :template: autosummary/bids_file_type.rst
 
     BidsFileType
+
+.. autosummary::
+    :toctree: ../generated/
+    :nosignatures:
+    :template: autosummary/config_with_methods.rst
+
     T1Linear
     FlairLinear
     PetLinear
     DwiDti
-
-Matching paths
-~~~~~~~~~~~~~~
-
-.. automethod:: BidsFileType.match
