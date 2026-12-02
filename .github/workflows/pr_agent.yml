@@ -29,9 +29,11 @@ jobs:
           VENV="$RUNNER_TEMP/../../venv/pr-agent"
 
           if [ ! -x "$VENV/bin/python" ]; then
+            echo "Creating a virtual environment"
             python3 -m venv --clear "$VENV"
           fi
           if ! "$VENV/bin/python" -m pip show pr-agent >/dev/null 2>&1; then
+            echo "Installing PR Agent into $VENV"
             "$VENV/bin/python" -m pip install --upgrade pip
             "$VENV/bin/python" -m pip install "pr-agent[github]==$PR_AGENT_VERSION"
           fi
