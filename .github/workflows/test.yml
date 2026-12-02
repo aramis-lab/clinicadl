@@ -56,10 +56,12 @@ jobs:
       - uses: snok/install-poetry@v1
         with:
           version: ${{ env.POETRY_VERSION }}
-      - uses: actions/setup-python@v7
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: poetry
+      - name: Debug Python
+        run: |
+          which python
+          python --version
+          poetry env info
+          poetry run python --version
       - name: Run unit tests
         run: make unit-tests
       - name: Upload coverage to Codecov
