@@ -37,6 +37,26 @@ jobs:
             "$VENV/bin/python" -m pip install --upgrade pip
             "$VENV/bin/python" -m pip install "pr-agent[github]==$PR_AGENT_VERSION"
           fi
+          
+          # --- temporary fix: the ICM proxy doesn't serve /v1/responses, force /chat/completions ---
+          # Creates a file force_chat_mode.py that is run every time the env is activated
+          SITE=$("$VENV/bin/python" -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")
+          cat > "$SITE/force_chat_mode.py" <<'EOF'
+          try:
+              import litellm
+              _chat = {"litellm_provider": "openai", "mode": "chat"}
+              litellm.register_model({
+                  "gpt-5.3-codex": _chat,
+                  "gpt-5.4": _chat,
+                  "mistral/codestral-latest": _chat,
+              })
+          except Exception as e:
+              import sys
+              print(f"force_chat_mode: {e}", file=sys.stderr)
+          EOF
+          echo "import force_chat_mode" > "$SITE/force_chat_mode.pth"
+          # --- end of added lines ---
+
           # to make the variable available to subsequent steps
           echo "VENV=$VENV" >> "$GITHUB_ENV"
 
