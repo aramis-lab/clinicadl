@@ -26,13 +26,12 @@ jobs:
         run: |
           VENV="$RUNNER_TEMP/../../venv/pr-agent"
 
-          if [ ! -x "$VENV/bin/python" ]; then
-            python3 -m venv --clear "$VENV"
+          if [ ! -x "$VENV/bin/python" ] ||
+             ! "$VENV/bin/python" -m pip show pr-agent >/dev/null 2>&1; then
+            echo "PR-Agent is not installed in $VENV" >&2
+            exit 1
           fi
-          if ! "$VENV/bin/python" -m pip show pr-agent >/dev/null 2>&1; then
-            "$VENV/bin/python" -m pip install --upgrade pip
-            "$VENV/bin/python" -m pip install pr-agent
-          fi
+
           # to make the variable available to subsequent steps
           echo "VENV=$VENV" >> "$GITHUB_ENV"
 
