@@ -60,6 +60,12 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: poetry
+      - name: Select and verify Python
+        run: |
+          python --version
+          poetry env use "$(command -v python)"
+          poetry run python --version
+          test "$(poetry run python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')" = "${{ matrix.python-version }}"
       - name: Run unit tests
         run: make unit-tests
       - name: Upload coverage to Codecov
