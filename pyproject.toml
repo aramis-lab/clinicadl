@@ -52,7 +52,10 @@ matplotlib =  "^3.9"
 ipykernel = { version = "^6", optional = true }
 notebook = { version = "^7", optional = true }
 torchinfo = "^1.8.0"
-scikit-image = "^0.25"
+scikit-image = [
+    { version = ">=0.25,<0.26", python = "<3.12" },
+    { version = ">=0.26", python = ">=3.12" },
+]
 
 [tool.poetry.extras]
 tutorials = ["matplotlib", "ipykernel", "notebook"]
