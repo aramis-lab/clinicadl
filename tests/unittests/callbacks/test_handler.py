@@ -1,4 +1,4 @@
-import shutil
+import json
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -40,13 +40,13 @@ class CustomCallback(Callback):
 
 def test_inputs():
     cb_handler = CallbacksHandler(
-        [
-            es_1 := EarlyStoppingCallback(metric="loss"),
-            es_2 := EarlyStoppingCallback(metric="mse"),
-            chkpt := TrainingCheckpointCallback(every_n_epochs=5),
-            log := LoggerCallback(debug=False),
-            custom := CustomCallback(),
-        ]
+        **{
+            "es1": (es_1 := EarlyStoppingCallback(metric="loss")),
+            "es2": (es_2 := EarlyStoppingCallback(metric="mse")),
+            "chkpt": (chkpt := TrainingCheckpointCallback(every_n_epochs=5)),
+            "log": (log := LoggerCallback(debug=False)),
+            "custom": (custom := CustomCallback()),
+        }
     )
     assert cb_handler._first_and_last[0] is log
 
@@ -73,6 +73,14 @@ def test_inputs():
     assert cb_handler.callbacks[6] is chkpt
     assert len(cb_handler.callbacks) == 7
 
+    assert list(cb_handler.user_callbacks.keys()) == [
+        "es1",
+        "es2",
+        "chkpt",
+        "log",
+        "custom",
+    ]
+
     assert len(cb_handler.all_callbacks) == 11
     assert cb_handler.all_callbacks[:7] == cb_handler.callbacks
     assert isinstance(cb_handler.all_callbacks[7], ChecksCallback)
@@ -86,16 +94,91 @@ def test_inputs():
         ):
             CallbacksHandler([cb, cb])
 
-    cb_handler = CallbacksHandler([])
-    assert len(cb_handler._first_and_last) == 1
-    assert isinstance(cb_handler._first_and_last[0], LoggerCallback)
-    cb_handler.add_callbacks(
+
+def test_do_not_use_args_and_kwargs():
+    with pytest.raises(
+        ValueError, match="Pass callbacks either as a sequence or as named keywords."
+    ):
+        CallbacksHandler([CustomCallback()], custom=CustomCallback())
+
+
+def test_legacy_unamed_callbacks():
+    cb_handler = CallbacksHandler(
         [
-            log := LoggerCallback(debug=False),
+            custom1 := CustomCallback(),
+            CustomCallback(),
+            log := LoggerCallback(),
+            CustomCallback(),
         ]
     )
-    assert cb_handler._first_and_last[0] is log
+
+    assert list(cb_handler.user_callbacks.keys()) == [
+        "CustomCallback",
+        "CustomCallback_1",
+        "LoggerCallback",
+        "CustomCallback_2",
+    ]
     assert cb_handler.callbacks[0] is log
+    assert cb_handler.callbacks[2] is custom1
+
+
+def test_add_callbacks():
+    cb_handler = CallbacksHandler(custom=CustomCallback())
+    assert len(cb_handler.user_callbacks) == 1
+    cb_handler.add_callbacks(
+        logger=(log := LoggerCallback(debug=False)), custom2=CustomCallback()
+    )
+    assert cb_handler._first_and_last[0] is log
+    assert len(cb_handler.user_callbacks) == 3
+
+
+def test_add_csame_name():
+    cb_handler = CallbacksHandler(custom=CustomCallback())
+    with pytest.raises(ValueError, match="A callback named 'custom' already exists!"):
+        cb_handler.add_callbacks(custom=CustomCallback())
+
+
+def test_add_callbacks_legacy():
+    cb_handler = CallbacksHandler([])
+    cb_handler.add_callbacks([LoggerCallback(debug=False)])
+    assert len(cb_handler.user_callbacks) == 1
+
+
+def test_add_callbacks_do_not_use_args_and_kwargs():
+    cb = CallbacksHandler(custom=CustomCallback())
+    with pytest.raises(
+        ValueError, match="Pass callbacks either as a sequence or as named keywords."
+    ):
+        cb.add_callbacks([CustomCallback()], custom2=CustomCallback())
+
+
+def test_subset():
+    cb_handler = CallbacksHandler(
+        first=CustomCallback(),
+        second=LoggerCallback(save_logs=False),
+        third=EarlyStoppingCallback(metric="monitor"),
+    )
+
+    subset = cb_handler.subset(["first", "second"])
+    assert not any(
+        isinstance(callback, EarlyStoppingCallback)
+        for callback in subset.user_callbacks.values()
+    )
+    assert any(
+        isinstance(callback, CustomCallback)
+        for callback in subset.user_callbacks.values()
+    )
+    assert len(subset.user_callbacks) == 2
+    assert not subset.callbacks[0].config.save_logs
+
+    with pytest.raises(KeyError, match="'missing' not found"):
+        cb_handler.subset(["missing"])
+
+
+def test_subset_with_legacy_unamed_callbacks():
+    legacy_handler = CallbacksHandler([CustomCallback(), CustomCallback()])
+    subset = legacy_handler.subset(["CustomCallback_1"])
+    assert list(subset.user_callbacks.keys()) == ["CustomCallback_1"]
 
 
 def test_call_event():
@@ -150,7 +233,9 @@ def test_call_event():
         mock_mandatory.return_value = [mandatory_cb]
         mock_default.return_value = []
 
-        cb_handler = CallbacksHandler([log, Callback(), monitor, cb])
+        cb_handler = CallbacksHandler(
+            logger=log, custom_cb=Callback(), monitor=monitor, cb=cb
+        )
 
     with pytest.raises(TypeError, match="missing 5 required keyword-only argument"):
         cb_handler.call_event(
@@ -253,7 +338,7 @@ def test_checkpoints(tmp_path):
         mock_mandatory.return_value = [loss]
         mock_default.return_value = [log]
 
-        cb_handler = CallbacksHandler([cb, chkpt])
+        cb_handler = CallbacksHandler(cb=cb, chkpt=chkpt)
 
     cb_handler.call_event(
         "on_train_start",
@@ -298,9 +383,41 @@ def test_checkpoints(tmp_path):
     )
 
 
-def test_serialize_deserialize(tmp_path):
+def test_deserialize_legacy(tmp_path: Path):
+    (tmp_path / "cb.json").write_text(
+        json.dumps(
+            {
+                "name_": "CallbacksHandler",
+                "callbacks": [
+                    {
+                        "name_": "ModelCheckpointCallback",
+                        "metric": None,
+                        "epochs": [4, 8],
+                        "save_last": True,
+                        "mode": None,
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    cb_handler = CallbacksHandler.from_json(tmp_path / "cb.json")
+    assert len(cb_handler.user_callbacks) == 1
+
+
+def test_serialize_deserialize_legacy(tmp_path):
     cb_handler = CallbacksHandler(
         [EarlyStoppingCallback(metric="loss"), LoggerCallback()]
+    )
+    cb_handler.to_json(tmp_path / "cb.json")
+    config = Maps.open_file(tmp_path / "cb.json")
+    cb_handler = CallbacksHandler.from_json(tmp_path / "cb.json")
+    assert len(cb_handler.user_callbacks) == 2
+
+
+def test_serialize_deserialize(tmp_path: Path):
+    cb_handler = CallbacksHandler(
+        es=EarlyStoppingCallback(metric="loss"), logger=LoggerCallback()
     )
     cb_handler.to_json(tmp_path / "cb.json")
     config = Maps.open_file(tmp_path / "cb.json")
@@ -308,5 +425,4 @@ def test_serialize_deserialize(tmp_path):
     assert isinstance(cb_handler.callbacks[2], EarlyStoppingCallback)
     assert cb_handler.callbacks[2].config.stoppers[0].metric == "loss"
     assert len(config["callbacks"]) == 2
-    assert config["callbacks"][0]["name_"] == "EarlyStoppingCallback"
-    assert config["callbacks"][1]["name_"] == "LoggerCallback"
+    assert list(cb_handler.user_callbacks.keys()) == ["es", "logger"]

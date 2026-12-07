@@ -1,10 +1,15 @@
 from collections import Counter
-from copy import copy
-from typing import Sequence, TypeVar
+from collections.abc import Mapping
+from copy import copy, deepcopy
+from typing import Optional, Self, Sequence, TypeVar
 
 from pydantic import Field, field_validator
 
 from clinicadl.utils.config import ObjectConfig
+from clinicadl.utils.deprecation import (
+    deprecated_arg,
+    deprecated_positional_args,
+)
 from clinicadl.utils.objects import HasConfig
 
 from .base import Callback, Event
@@ -21,6 +26,33 @@ from .implemented import (
 )
 
 T = TypeVar("T")
+
+
+def _named_callbacks(callbacks: Sequence[Callback]) -> dict[str, Callback]:
+    """Assigns unique names to callbacks passed without explicit names."""
+    named_callbacks = {}
+    counts = Counter()
+    for callback in callbacks:
+        base_name = type(callback).__name__
+        count = counts[base_name]
+        name = base_name if count == 0 else f"{base_name}_{count}"
+        counts[base_name] = count + 1
+        named_callbacks[name] = callback
+    return named_callbacks
+
+
+def _read_callbacks(
+    callbacks: list[Callback] | dict[str, Callback],
+) -> dict[str, Callback]:
+    """Reads named callbacks and supports callback lists from older MAPS files (before version 2.1.0)."""
+    if isinstance(callbacks, list):
+        return _named_callbacks(
+            [get_callback_from_dict(callback) for callback in callbacks]
+        )
+    return {
+        name: get_callback_from_dict(callback) for name, callback in callbacks.items()
+    }
+
 
 FIRST_LAST = [LoggerCallback]
 FIRST = [
@@ -44,38 +76,38 @@ class CallbacksHandlerConfig(ObjectConfig["CallbacksHandler"]):
     To check the callbacks passed by the user.
     """
 
-    callbacks: list[Callback] = Field(
-        json_schema_extra={
-            "reader": lambda callbacks: [get_callback_from_dict(c) for c in callbacks]
-        }
+    callbacks: dict[str, Callback] = Field(
+        json_schema_extra={"reader": _read_callbacks}
     )
 
     @field_validator("callbacks", mode="after")
     @classmethod
-    def _check_duplicate(cls, callbacks: list[Callback]) -> list[Callback]:
+    def _check_duplicate(cls, callbacks: dict[str, Callback]) -> dict[str, Callback]:
         """
         Checks unwanted duplicates.
         """
-        counts = Counter(type(callback) for callback in callbacks)
+        counts = Counter(type(callback) for callback in callbacks.values())
         for callback in ONLY_ONE:
             if counts.get(callback, 0) > 1:
                 raise ValueError(f"You cannot pass more than one {callback}")
 
         return callbacks
 
-    def add_callbacks(
-        self,
-        callbacks: Sequence[Callback],
-    ) -> None:
+    def add_callbacks(self, callbacks: Mapping[str, Callback]) -> None:
         """
         Adds new callbacks.
 
         Parameters
         ----------
-        callbacks : Sequence[Callback]
-            The :py:class:`Callbacks <clinicadl.callbacks.Callback` to add.
+        callbacks : Mapping[str, Callback]
+            The named :py:class:`Callbacks <clinicadl.callbacks.Callback` to add.
         """
-        self.callbacks += callbacks
+        duplicates = set(callbacks).intersection(self.callbacks)
+        if duplicates:
+            raise ValueError(
+                f"A callback named '{sorted(duplicates)[0]}' already exists!"
+            )
+        self.callbacks = self.callbacks | dict(callbacks)
 
     @classmethod
     def _get_class(cls):
@@ -106,34 +138,61 @@ class CallbacksHandler(HasConfig[CallbacksHandlerConfig]):
     :py:class:`~clinicadl.callbacks.MonitorCallback`, :py:class:`~clinicadl.callbacks.ModelCheckpointCallback`
     and :py:class:`~clinicadl.callbacks.TrainingCheckpointCallback`. To override them, just pass a new instance.
 
+    .. important:: Order matters!
+        The order of the callbacks may determine the order in which callbacks will be called.
+        Note, however, that some callbacks have an immutable rank in this order. For example, no matter where you place
+        :py:class:`~clinicadl.callbacks.LoggerCallback`, it will be called first to initialize logging and last to
+        shutdown logging.
+
     Parameters
     ----------
-    callbacks : Sequence[Callback]
-        A sequence of :py:class:`Callbacks <clinicadl.callbacks.Callback>`.
+    callbacks : Optional[Sequence[Callback]], default=None
+        A sequence of :py:class:`Callbacks <clinicadl.callbacks.Callback>`. Callbacks
+        passed this way receive unique automatic names.
 
-        .. important:: Order matters!
-            The order of the callbacks may determine the order in which callbacks will be called.
-            Note, however, that some callbacks have an immutable rank in this order. For example, no matter where you place
-            :py:class:`~clinicadl.callbacks.LoggerCallback`, it will be called first to initialize logging and last to
-            shutdown logging.
+        .. deprecated:: 2.1.0
+            `callbacks` will be removed in 3.0.0. Prefer using keyword arguments to add callbacks (e.g. ``add_callbacks(logger=LoggerCallback(...), monitoring=MonitorCallback(...))``).
+
+    **named_callbacks : Callback
+        Callbacks passed as keyword arguments, with each keyword used as its name.
     """
 
     _config_type = CallbacksHandlerConfig
 
+    @deprecated_arg(
+        arg_name="callbacks",
+        message="callbacks argument is deprecated since version 2.1.0 and will be removed in version 3.0.0. Prefer using keyword arguments to add callbacks (e.g. add_callbacks(logger=LoggerCallback(...), monitoring=MonitorCallback(...)))",
+    )
+    @deprecated_positional_args(
+        message="Positional arguments are deprecated since version 2.1.0 and will be removed in version 3.0.0. Prefer using keyword arguments to add callbacks (e.g. add_callbacks(logger=LoggerCallback(...), monitoring=MonitorCallback(...)))",
+    )
     def __init__(
         self,
-        callbacks: Sequence[Callback],
+        callbacks: Optional[Sequence[Callback] | Mapping[str, Callback]] = None,
+        **named_callbacks: Callback,
     ):
-        self.config = self._config_type(callbacks=callbacks)
+        if callbacks is not None and named_callbacks:
+            raise ValueError(
+                "Pass callbacks either as a sequence or as named keywords."
+            )
+        elif callbacks is not None:
+            named_callbacks = _named_callbacks(callbacks)
+        self.config = self._config_type(callbacks=named_callbacks)
         self._all = None  # inputs + defaults + mandatory
         self._with_defaults = None  # inputs + defaults
+        self._with_defaults_names = None  # names of inputs + defaults
         self._ordered = None  # inputs + defaults + mandatory, except the ones in self._first_and_last, ordered
         self._first_and_last = None  # callbacks that are always called first and last
         self._complete_callbacks()
 
     @property
+    def user_callbacks(self) -> dict[str, Callback]:
+        """The callbacks passed by the user."""
+        return self.config.callbacks
+
+    @property
     def callbacks(self) -> list[Callback]:
-        """The public callbacks currently in the ``CallbacksHandler``."""
+        """The public callbacks currently in the ``CallbacksHandler``, i.e. the callbacks passed by the user plus the default callbacks."""
         return self._with_defaults
 
     @property
@@ -144,15 +203,77 @@ class CallbacksHandler(HasConfig[CallbacksHandlerConfig]):
         """
         return self._all
 
+    @deprecated_arg(
+        arg_name="callbacks",
+        message="callbacks argument is deprecated since version 2.1.0 and will be removed in version 3.0.0. Prefer using keyword arguments to add callbacks (e.g. add_callbacks(logger=LoggerCallback(...), monitoring=MonitorCallback(...)))",
+    )
+    @deprecated_positional_args(
+        message="Positional arguments are deprecated since version 2.1.0 and will be removed in version 3.0.0. Prefer using keyword arguments to add callbacks (e.g. add_callbacks(logger=LoggerCallback(...), monitoring=MonitorCallback(...)))",
+    )
     def add_callbacks(
         self,
-        callbacks: Sequence[Callback],
+        callbacks: Optional[Sequence[Callback]] = None,
+        **named_callbacks: Callback,
     ) -> None:
         """
         Adds new callbacks.
+
+        Parameters
+        ----------
+        callbacks : Sequence[Callback]
+            The callbacks to add.
+
+            .. deprecated:: 2.1.0
+                `callbacks` will be removed in 3.0.0. Prefer using keyword arguments to add callbacks (e.g. ``add_callbacks(logger=LoggerCallback(...), monitoring=MonitorCallback(...))``).
+
+        **named_callbacks: Callback
+            The callbacks to add, with their names.
         """
-        self.config.add_callbacks(callbacks)
+        if callbacks is not None and named_callbacks:
+            raise ValueError(
+                "Pass callbacks either as a sequence or as named keywords."
+            )
+        if callbacks is not None:
+            named_callbacks = _named_callbacks(callbacks)
+            existing_names = set(self.config.callbacks)
+            unique_callbacks = {}
+            for name, callback in named_callbacks.items():
+                base_name = name
+                suffix = 1
+                while name in existing_names or name in unique_callbacks:
+                    name = f"{base_name}_{suffix}"
+                    suffix += 1
+                unique_callbacks[name] = callback
+            named_callbacks = unique_callbacks
+        self.config.add_callbacks(named_callbacks)
         self._complete_callbacks()
+
+    def subset(self, callbacks: Sequence[str]) -> CallbacksHandler:
+        """
+        Creates a new handler containing only a subset of callbacks.
+
+        Parameters
+        ----------
+        callbacks : Sequence[str]
+            The names of callbacks to keep.
+
+        Returns
+        -------
+        CallbacksHandler
+            The new handler.
+        """
+        for callback in callbacks:
+            if callback not in (callback_names := self.user_callbacks.keys()):
+                raise KeyError(
+                    f"'{callback}' not found in the callbacks! "
+                    f"Callbacks are: {callback_names}"
+                )
+
+        subset = CallbacksHandler(
+            **{name: deepcopy(self.config.callbacks[name]) for name in callbacks}
+        )
+
+        return subset
 
     def call_event(self, event: str | Event, **kwargs) -> None:
         """
@@ -192,7 +313,7 @@ class CallbacksHandler(HasConfig[CallbacksHandlerConfig]):
         Completes the callbacks passed by the user with the mandatory
         and default callbacks, and orders the callbacks.
         """
-        callbacks = copy(self.config.callbacks)
+        callbacks = list(self.config.callbacks.values())
         self._add_defaults(callbacks)
         self._reorder(callbacks)
         self._with_defaults = copy(callbacks)
@@ -248,3 +369,8 @@ class CallbacksHandler(HasConfig[CallbacksHandlerConfig]):
             TrainingLossCallback(),
             MetricsSaverCallback(),
         ]
+
+    @classmethod
+    def _from_config(cls: type[Self], config: CallbacksHandlerConfig) -> Self:
+        """To create the object from the associated config."""
+        return cls(**config.to_raw_dict()["callbacks"])
