@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import warnings
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from pathlib import Path
@@ -24,7 +24,7 @@ from typing_extensions import Self
 from clinicadl.callbacks import CallbacksHandler
 from clinicadl.callbacks.base import Event
 from clinicadl.data.dataloader.batch import Batch
-from clinicadl.data.dataloader.loader import DataLoader, DataLoaderConfig
+from clinicadl.data.dataloader.loader import DataLoaderConfig
 from clinicadl.data.datasets.factory import get_dataset_from_json
 from clinicadl.io.maps.maps import Maps
 from clinicadl.metrics import MetricsHandler
@@ -110,11 +110,14 @@ class Trainer:
         (e.g., the number of epochs). If ``None``, the default parameters or
         :py:class:`~clinicadl.optim.OptimizationConfig` will be used.
 
-    callbacks : Optional[Union[list[Callback], CallbacksHandler]], default=None
-        List of :py:class:`~clinicadl.callbacks.Callback` to customize the trainer.
-        A :py:class:`~clinicadl.callbacks.CallbacksHandler` containing the desired callbacks can also be passed directly.\n
+    callbacks : Optional[Union[list[Callback], Mapping[str, Callback], CallbacksHandler]], default=None
+        Collections of :py:class:`~clinicadl.callbacks.Callback` to customize the trainer, passed as a dictionary of `Callbacks`, the keys being the names
+        to give to the callbacks, or as a :py:class:`~clinicadl.callbacks.CallbacksHandler`.\n
         If ``None``, only the default callbacks in :py:class:`~clinicadl.callbacks.CallbacksHandler` will
         be applied.\n
+
+        .. deprecated:: 2.1.0
+            Passing a list of `callbacks` is deprecated. In this case, the callback names are inferred automatically. This possibility will be removed in 3.0.0.
 
     overwrite : bool, default=False
         Whether to overwrite the :term:`MAPS` if it already exists.
@@ -125,9 +128,11 @@ class Trainer:
         self,
         maps: Union[PathType, Maps],
         model: Model,
-        metrics: Optional[Union[dict[str, MetricOrConfig], MetricsHandler]] = None,
+        metrics: Optional[Union[Mapping[str, MetricOrConfig], MetricsHandler]] = None,
         optimization: Optional[OptimizationConfig] = None,
-        callbacks: Optional[Union[list[Callback], CallbacksHandler]] = None,
+        callbacks: Optional[
+            Union[list[Callback], Mapping[str, Callback], CallbacksHandler]
+        ] = None,
         overwrite: bool = False,
     ) -> None:
         if not isinstance(maps, Maps):
@@ -182,9 +187,11 @@ class Trainer:
         self,
         maps: Maps,
         model: Model,
-        metrics: Optional[Union[dict[str, MetricOrConfig], MetricsHandler]],
+        metrics: Optional[Union[Mapping[str, MetricOrConfig], MetricsHandler]],
         optimization: Optional[OptimizationConfig],
-        callbacks: Optional[Union[list[Callback], CallbacksHandler]],
+        callbacks: Optional[
+            Union[list[Callback], Mapping[str, Callback], CallbacksHandler]
+        ],
     ) -> None:
         """
         Defines the Trainer's attributes.
@@ -209,6 +216,8 @@ class Trainer:
 
         if isinstance(callbacks, CallbacksHandler):
             self._callbacks = callbacks
+        elif isinstance(callbacks, Mapping):
+            self._callbacks = CallbacksHandler(**callbacks)
         else:
             self._callbacks = CallbacksHandler(callbacks=callbacks or ())
 
@@ -218,6 +227,7 @@ class Trainer:
 
         self._call_event(
             Event.INIT,
+            callbacks_handler=self.callbacks,
             metrics=self.metrics,
             optimization=self.optimization,
             callbacks=self.callbacks,
@@ -313,16 +323,26 @@ class Trainer:
         self.metrics.add_metrics(**metrics)
         self.metrics.to_json(self._maps.metrics_json, overwrite=True)
 
-    def add_callbacks(self, callbacks: Sequence[Callback]) -> None:
+    def add_callbacks(
+        self,
+        callbacks: Optional[Sequence[Callback]] = None,
+        **named_callbacks: Callback,
+    ) -> None:
         """
         To add new callbacks to :py:attr:`callbacks`.
 
         Parameters
         ----------
-        callbacks : Sequence[Callback]
+        callbacks : Optional[Sequence[Callback]], default=None
             The callbacks to add.
+
+            .. deprecated:: 2.1.0
+                `callbacks` will be removed in 3.0.0. Prefer using keyword arguments to add callbacks (e.g. ``add_callbacks(logger=LoggerCallback(...), monitoring=MonitorCallback(...))``).
+
+        **named_callbacks: Callback
+            The callbacks to add, with their names.
         """
-        self._callbacks.add_callbacks(callbacks)
+        self._callbacks.add_callbacks(callbacks=callbacks, **named_callbacks)
         self._callbacks.to_json(self._maps.callbacks_json, overwrite=True)
 
     def train(
@@ -330,6 +350,7 @@ class Trainer:
         split: Split,
         computational: Optional[ComputationalConfig] = None,
         metrics: Optional[Sequence[str]] = None,
+        callbacks: Optional[Sequence[str]] = None,
     ) -> None:
         """
         To train a model.
@@ -350,6 +371,12 @@ class Trainer:
             instantiating the ``Trainer`` or via :py:meth:`add_metrics`.\n
             By default, all the defined metrics will be computed.
 
+        callbacks : Optional[Sequence[str]], default=None
+            The names of the callbacks to use. The callbacks mentioned
+            here must be in :py:attr:`callbacks`, so they must have been defined beforehand when
+            instantiating the ``Trainer`` or via :py:meth:`add_callbacks`.\n
+            By default, all the defined callbacks will be used.
+
         See Also
         --------
         :py:meth:`resume`
@@ -358,12 +385,21 @@ class Trainer:
         self.maps.read()
         self._create_split(split.index)
 
+        callbacks_handler = (
+            self.callbacks.subset(callbacks)
+            if callbacks is not None
+            else self.callbacks
+        )
         with self._seed_context(
             computational.seed, computational.deterministic
-        ), self._exception_context(), warnings.catch_warnings():
+        ), self._exception_context(callbacks_handler), warnings.catch_warnings():
             warnings.simplefilter("ignore")
             self._train(
-                split=split, computational=computational, metrics=metrics, resume=False
+                split=split,
+                computational=computational,
+                metrics=metrics,
+                resume=False,
+                callbacks_handler=callbacks_handler,
             )
 
     def resume(self, split_idx: int, split: Optional[Split] = None) -> None:
@@ -406,13 +442,14 @@ class Trainer:
 
         with self._seed_context(
             computational.seed, computational.deterministic
-        ), self._exception_context(), warnings.catch_warnings():
+        ), self._exception_context(self.callbacks), warnings.catch_warnings():
             warnings.simplefilter("ignore")
             self._train(
                 split=split,
                 computational=computational,
                 metrics=None,  # metrics filtering is done when loading the checkpoint
                 resume=True,
+                callbacks_handler=self.callbacks,
             )
 
     def _train(
@@ -421,6 +458,7 @@ class Trainer:
         computational: ComputationalConfig,
         metrics: Optional[Sequence[str]],
         resume: bool,
+        callbacks_handler: CallbacksHandler,
     ) -> None:
         """
         Instantiates/restarts the required objects (e.g. optimizers),
@@ -445,23 +483,25 @@ class Trainer:
         if resume:
             self._call_event(
                 Event.RESUME,
+                callbacks_handler=callbacks_handler,
                 split=split,
                 optimizers=optimizers,
                 grad_scaler=grad_scaler,
                 optimization=self.optimization,
                 metrics=metrics_handler,
-                callbacks=self.callbacks,
+                callbacks=callbacks_handler,
                 computational=computational,
             )
         else:
             self._call_event(
                 Event.TRAIN_START,
+                callbacks_handler=callbacks_handler,
                 split=split,
                 optimizers=optimizers,
                 grad_scaler=grad_scaler,
                 optimization=self.optimization,
                 metrics=metrics_handler,
-                callbacks=self.callbacks,
+                callbacks=callbacks_handler,
                 computational=computational,
             )
 
@@ -471,9 +511,10 @@ class Trainer:
             grad_scaler=grad_scaler,
             metrics=metrics_handler,
             computational=computational,
+            callbacks_handler=callbacks_handler,
         )
 
-        self._call_event(Event.TRAIN_END)
+        self._call_event(Event.TRAIN_END, callbacks_handler=callbacks_handler)
 
     def _train_loop(
         self,
@@ -482,6 +523,7 @@ class Trainer:
         grad_scaler: GradScaler,
         metrics: MetricsHandler,
         computational: ComputationalConfig,
+        callbacks_handler: CallbacksHandler,
     ) -> None:
         """
         The core training logic with the iteration on the epochs, and the
@@ -495,16 +537,24 @@ class Trainer:
 
             self._reset_epoch(epoch, train_loader=split.train_loader)
 
-            self._call_event(Event.EPOCH_START)
+            self._call_event(Event.EPOCH_START, callbacks_handler=callbacks_handler)
 
             for batch_idx, batch in enumerate(split.train_loader, start=1):
                 self.state.current_train_batch = batch_idx
 
-                self._call_event(Event.BATCH_START, batch=batch)
+                self._call_event(
+                    Event.BATCH_START,
+                    callbacks_handler=callbacks_handler,
+                    batch=batch,
+                )
 
                 self._batch_to(batch, computational=computational)
 
-                self._call_event(Event.FORWARD_START, batch=batch)
+                self._call_event(
+                    Event.FORWARD_START,
+                    callbacks_handler=callbacks_handler,
+                    batch=batch,
+                )
 
                 with autocast(
                     device_type=computational.device.type,
@@ -513,16 +563,22 @@ class Trainer:
                     loss = self.model.forward_step(batch)
 
                 self._call_event(
-                    Event.BACKWARD_START, loss=loss, grad_scaler=grad_scaler
+                    Event.BACKWARD_START,
+                    callbacks_handler=callbacks_handler,
+                    loss=loss,
+                    grad_scaler=grad_scaler,
                 )
 
                 self.model.backward_step(loss, grad_scaler=grad_scaler)
 
-                self._call_event(Event.BACKWARD_END)
+                self._call_event(
+                    Event.BACKWARD_END, callbacks_handler=callbacks_handler
+                )
 
                 if batch_idx % self.optimization.accumulation_steps == 0:
                     self._call_event(
                         Event.OPTIM_STEP_START,
+                        callbacks_handler=callbacks_handler,
                         optimizers=optimizers,
                         grad_scaler=grad_scaler,
                     )
@@ -540,11 +596,12 @@ class Trainer:
 
                     self._call_event(
                         Event.OPTIM_STEP_END,
+                        callbacks_handler=callbacks_handler,
                         optimizers=optimizers,
                         grad_scaler=grad_scaler,
                     )
 
-                self._call_event(Event.BATCH_END)
+                self._call_event(Event.BATCH_END, callbacks_handler=callbacks_handler)
 
             if (
                 self.state.current_epoch
@@ -555,9 +612,10 @@ class Trainer:
                     split.val_loader,
                     metrics=metrics,
                     computational=computational,
+                    callbacks_handler=callbacks_handler,
                 )
 
-            self._call_event(Event.EPOCH_END)
+            self._call_event(Event.EPOCH_END, callbacks_handler=callbacks_handler)
 
     def validate(
         self,
@@ -565,6 +623,7 @@ class Trainer:
         metrics: Sequence[str],
         dataloader: Optional[DataLoader] = None,
         model_checkpoint: Optional[str] = None,
+        callbacks: Optional[Sequence[str]] = None,
     ) -> None:
         """
         To evaluate your model on your validation data with new metrics.
@@ -605,6 +664,12 @@ class Trainer:
             - ``"epoch-<epoch-idx>"``: the checkpoint of the model trained on split ``split_idx``
               at epoch ``<epoch-idx>``;
             - ``"final"``: the model at the end of training on split ``split_idx``.
+
+        callbacks : Optional[Sequence[str]], default=None
+            The names of the callbacks to use. The callbacks mentioned
+            here must be in :py:attr:`callbacks`, so they must have been defined beforehand when
+            instantiating the ``Trainer`` or via :py:meth:`add_callbacks`.\n
+            By default, all the defined callbacks will be used.
 
         Examples
         --------
@@ -652,10 +717,15 @@ class Trainer:
         self._check_split_exists(split_idx)
 
         computational = self._get_old_computational_config(split_idx)
+        callbacks_handler = (
+            self.callbacks.subset(callbacks)
+            if callbacks is not None
+            else self.callbacks
+        )
 
         with self._seed_context(
             computational.seed, computational.deterministic
-        ), self._exception_context(), warnings.catch_warnings():
+        ), self._exception_context(callbacks_handler), warnings.catch_warnings():
             warnings.simplefilter("ignore")
             self._validate(
                 split_idx=split_idx,
@@ -663,15 +733,17 @@ class Trainer:
                 dataloader=dataloader,
                 model_checkpoint=model_checkpoint,
                 computational=computational,
+                callbacks_handler=callbacks_handler,
             )
 
     def _validate(
         self,
         split_idx: int,
         metrics: Sequence[str],
-        dataloader: Optional[DataLoader] = None,
-        model_checkpoint: Optional[str] = None,
-        computational: ComputationalConfig = ComputationalConfig(),
+        dataloader: Optional[DataLoader],
+        model_checkpoint: Optional[str],
+        computational: ComputationalConfig,
+        callbacks_handler: CallbacksHandler,
     ) -> None:
         """
         Instantiates/restarts the required objects (e.g. metrics),
@@ -692,10 +764,11 @@ class Trainer:
 
             self._call_event(
                 Event.VALIDATE_START,
+                callbacks_handler=callbacks_handler,
                 dataloader=dataloader,
                 model_checkpoint=chkpt_name,
                 metrics=metrics_handler,
-                callbacks=self.callbacks,
+                callbacks=callbacks_handler,
                 computational=computational,
             )
 
@@ -703,10 +776,12 @@ class Trainer:
                 dataloader,
                 metrics=metrics_handler,
                 computational=computational,
+                callbacks_handler=callbacks_handler,
             )
 
             self._call_event(
                 Event.VALIDATE_END,
+                callbacks_handler=callbacks_handler,
                 metrics=metrics_handler,
             )
 
@@ -717,6 +792,7 @@ class Trainer:
         metrics: Optional[Sequence[str]] = None,
         dataloader: Optional[DataLoader] = None,
         computational: ComputationalConfig = ComputationalConfig(),
+        callbacks: Optional[Sequence[str]] = None,
     ) -> None:
         """
         To test you model.
@@ -757,6 +833,12 @@ class Trainer:
         computational : ComputationalConfig, default=ComputationalConfig()
             Computational configuration.
             This is where you can setup high-performance computing features.
+
+        callbacks : Optional[Sequence[str]], default=None
+            The names of the callbacks to use. The callbacks mentioned
+            here must be in :py:attr:`callbacks`, so they must have been defined beforehand when
+            instantiating the ``Trainer`` or via :py:meth:`add_callbacks`.\n
+            By default, all the defined callbacks will be used.
 
         Examples
         --------
@@ -799,9 +881,14 @@ class Trainer:
                 model_checkpoint="split-1_best-loss", group_name="adni", dataloader=dataloader
             )  # pass the dataloader if the Trainer cannot read the dataloader associated to "adni"
         """
+        callbacks_handler = (
+            self.callbacks.subset(callbacks)
+            if callbacks is not None
+            else self.callbacks
+        )
         with self._seed_context(
             computational.seed, computational.deterministic
-        ), self._exception_context(), warnings.catch_warnings():
+        ), self._exception_context(callbacks_handler), warnings.catch_warnings():
             warnings.simplefilter("ignore")
             self._test(
                 model_checkpoint=model_checkpoint,
@@ -809,6 +896,7 @@ class Trainer:
                 group_name=group_name,
                 dataloader=dataloader,
                 computational=computational,
+                callbacks_handler=callbacks_handler,
             )
 
     def _test(
@@ -816,8 +904,9 @@ class Trainer:
         model_checkpoint: str,
         group_name: str,
         metrics: Optional[Sequence[str]],
-        dataloader: Optional[DataLoader] = None,
-        computational: ComputationalConfig = ComputationalConfig(),
+        dataloader: Optional[DataLoader],
+        computational: ComputationalConfig,
+        callbacks_handler: CallbacksHandler,
     ) -> None:
         """
         Instantiates/restarts the required objects (e.g. metrics),
@@ -847,20 +936,25 @@ class Trainer:
 
         self._call_event(
             Event.TEST_START,
+            callbacks_handler=callbacks_handler,
             dataloader=dataloader,
             model_checkpoint=model_checkpoint,
             metrics=metrics_handler,
             group_name=group_name,
-            callbacks=self.callbacks,
+            callbacks=callbacks_handler,
             computational=computational,
         )
 
         self._evaluation_loop(
-            dataloader, metrics=metrics_handler, computational=computational
+            dataloader,
+            metrics=metrics_handler,
+            computational=computational,
+            callbacks_handler=callbacks_handler,
         )
 
         self._call_event(
             Event.TEST_END,
+            callbacks_handler=callbacks_handler,
             metrics=metrics_handler,
         )
 
@@ -886,6 +980,7 @@ class Trainer:
         dataloader: DataLoader,
         metrics: MetricsHandler,
         computational: ComputationalConfig,
+        callbacks_handler: CallbacksHandler,
     ) -> None:
         """
         Validation phase during training.
@@ -894,6 +989,7 @@ class Trainer:
 
         self._call_event(
             Event.VAL_START,
+            callbacks_handler=callbacks_handler,
             dataloader=dataloader,
             metrics=metrics,
         )
@@ -903,10 +999,12 @@ class Trainer:
             metrics=metrics,
             epoch=self.state.current_epoch,
             computational=computational,
+            callbacks_handler=callbacks_handler,
         )
 
         self._call_event(
             Event.VAL_END,
+            callbacks_handler=callbacks_handler,
             metrics=metrics,
         )
 
@@ -916,6 +1014,7 @@ class Trainer:
         metrics: MetricsHandler,
         computational: ComputationalConfig,
         epoch: Optional[int] = None,
+        callbacks_handler: Optional[CallbacksHandler] = None,
     ) -> None:
         """
         The core evaluation logic, with the iteration on the
@@ -928,11 +1027,19 @@ class Trainer:
                 else:
                     self.state.current_val_batch = batch_idx
 
-                self._call_event(Event.BATCH_START, batch=batch)
+                self._call_event(
+                    Event.BATCH_START,
+                    callbacks_handler=callbacks_handler,
+                    batch=batch,
+                )
 
                 self._batch_to(batch, computational=computational)
 
-                self._call_event(Event.EVAL_START, batch=batch)
+                self._call_event(
+                    Event.EVAL_START,
+                    callbacks_handler=callbacks_handler,
+                    batch=batch,
+                )
 
                 with autocast(
                     device_type=computational.device.type,
@@ -942,6 +1049,7 @@ class Trainer:
 
                 self._call_event(
                     Event.METRIC_START,
+                    callbacks_handler=callbacks_handler,
                     output=output_batch,
                     metrics=metrics,
                 )
@@ -950,10 +1058,11 @@ class Trainer:
 
                 self._call_event(
                     Event.METRIC_END,
+                    callbacks_handler=callbacks_handler,
                     detailed_metrics_df=metrics_df,
                 )
 
-                self._call_event(Event.BATCH_END)
+                self._call_event(Event.BATCH_END, callbacks_handler=callbacks_handler)
 
         metrics.aggregate(epoch=epoch)
 
@@ -1040,14 +1149,20 @@ class Trainer:
         )
 
     @contextmanager
-    def _exception_context(self) -> Generator[None, None, None]:
+    def _exception_context(
+        self, callbacks_handler: CallbacksHandler
+    ) -> Generator[None, None, None]:
         """
         Context manager to handle exceptions.
         """
         try:
             yield
         except Exception as e:
-            self._call_event(Event.EXCEPTION, exception=e)
+            self._call_event(
+                Event.EXCEPTION,
+                callbacks_handler=callbacks_handler,
+                exception=e,
+            )
             raise
 
     def _model_to(self, comp_config: ComputationalConfig) -> None:
@@ -1105,11 +1220,16 @@ class Trainer:
                 norm_type=self.optimization.grad_norm_type,
             )
 
-    def _call_event(self, event: Event, **kwargs):
+    def _call_event(
+        self,
+        event: Event,
+        callbacks_handler: CallbacksHandler,
+        **kwargs,
+    ):
         """
         Calls a callback event.
         """
-        self.callbacks.call_event(
+        callbacks_handler.call_event(
             event, model=self.model, maps=self.maps, state=self.state, **kwargs
         )
 
