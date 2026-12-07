@@ -63,44 +63,62 @@ def compare_maps_dir(
     out_dir: Path, ref_dir: Path, except_: Optional[list[str | Path]] = None
 ) -> None:
     """
-    To compare any directory of two MAPS.
+    Compare any directory of two MAPS.
+
+    `except_` may contain exact paths or glob patterns, relative to `ref_dir`.
+    Examples:
+        - "foo.txt"
+        - "subdir/*.json"
+        - "**/tmp_*"
+        - Path("logs/**")
     """
     import os
 
     if except_ is None:
         except_ = []
-    for i, path in enumerate(except_):
-        except_[i] = Path(path)
+    
+    except_patterns = [str(p) for p in except_]
 
     assert len(list(Path(out_dir).iterdir())) > 0
     assert len(list(Path(ref_dir).iterdir())) > 0
 
+    def should_skip(rel_path: Path) -> bool:
+        rel = rel_path.as_posix()
+        return any(rel_path.match(p) or rel == p for p in except_patterns)
+
     for (root, dirs, files), (ref_root, ref_dirs, ref_files) in zip(
         os.walk(out_dir), os.walk(ref_dir)
     ):
-        dirs.sort()  # will affect next iteration
+        dirs.sort()
         ref_dirs.sort()
 
-        ref_root = Path(ref_root)
-        for dir_ in dirs:
-            if (ref_root / dir_).relative_to(ref_dir) in except_:
+        root_path = Path(root)
+        ref_root_path = Path(ref_root)
+
+        for dir_ in dirs[:]:
+            rel = (ref_root_path / dir_).relative_to(ref_dir)
+            if should_skip(rel):
                 dirs.remove(dir_)
-                ref_dirs.remove(dir_)
-        for f in files:
-            if (ref_root / f).relative_to(ref_dir) in except_:
+                if dir_ in ref_dirs:
+                    ref_dirs.remove(dir_)
+
+        for f in files[:]:
+            rel = (ref_root_path / f).relative_to(ref_dir)
+            if should_skip(rel):
                 files.remove(f)
-                ref_files.remove(f)
+                if f in ref_files:
+                    ref_files.remove(f)
 
         for file, ref_file in zip(sorted(files), sorted(ref_files)):
             assert file == ref_file, f"Comparing {file} and {ref_file}"
             try:
                 _compare_any_file(
-                    file := Path(root) / file, ref_file := Path(ref_root) / ref_file
+                    file := root_path / file,
+                    ref_file := ref_root_path / ref_file,
                 )
             except AssertionError as e:
                 add_note(e, f"Error raised when comparing {file} and {ref_file}")
                 raise
-
 
 def _compare_any_file(file: Path, ref_file: Path) -> None:
     """
