@@ -12,7 +12,6 @@ import torch.multiprocessing as mp
 
 from clinicadl.io.maps import Maps
 from clinicadl.utils.dictionary.suffixes import TSV
-from clinicadl.utils.exceptions import add_note
 
 
 def setup_ddp(rank: int, world_size: int, port: int) -> None:
@@ -117,7 +116,7 @@ def compare_maps_dir(
                     ref_file := ref_root_path / ref_file,
                 )
             except AssertionError as e:
-                add_note(e, f"Error raised when comparing {file} and {ref_file}")
+                e.add_note(f"Error raised when comparing {file} and {ref_file}")
                 raise
 
 
@@ -152,7 +151,7 @@ def _compare_anything(content: Any, ref_content: Any) -> None:
             try:
                 _compare_anything(content[key], ref_content[key])
             except AssertionError as e:
-                add_note(e, f"Error raised when comparing '{key}'")
+                e.add_note(f"Error raised when comparing '{key}'")
                 raise
     elif isinstance(content, list) and isinstance(ref_content, list):
         assert len(content) == len(ref_content)
