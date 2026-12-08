@@ -38,8 +38,8 @@ classifiers = [
 ]
 
 [tool.poetry.dependencies]
-python = ">=3.10,<=3.14"
-torch = "^2.3.0"
+python = ">=3.10,<3.15"
+torch = ">=2.9"
 torchvision = "*"
 pandas = "^2"
 numpy = "^2"
@@ -47,12 +47,15 @@ scikit-learn = "^1"
 joblib = "^1.2.0"
 torchio = { version = "^0.20", extras = ["plot"]}
 pydantic = "^2.7.0"
-monai = "=1.5.0"
+monai = ">=1.6.0"
 matplotlib =  "^3.9"
 ipykernel = { version = "^6", optional = true }
 notebook = { version = "^7", optional = true }
 torchinfo = "^1.8.0"
-scikit-image = "^0.25"
+scikit-image = [
+    { version = ">=0.25,<0.26", python = "<3.12" },
+    { version = ">=0.26", python = ">=3.12" },
+]
 
 [tool.poetry.extras]
 tutorials = ["matplotlib", "ipykernel", "notebook"]
