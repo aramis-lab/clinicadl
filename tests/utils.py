@@ -76,7 +76,7 @@ def compare_maps_dir(
 
     if except_ is None:
         except_ = []
-    
+
     except_patterns = [str(p) for p in except_]
 
     assert len(list(Path(out_dir).iterdir())) > 0
@@ -119,6 +119,7 @@ def compare_maps_dir(
             except AssertionError as e:
                 add_note(e, f"Error raised when comparing {file} and {ref_file}")
                 raise
+
 
 def _compare_any_file(file: Path, ref_file: Path) -> None:
     """
