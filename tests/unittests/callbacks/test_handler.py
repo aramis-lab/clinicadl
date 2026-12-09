@@ -314,6 +314,13 @@ def test_call_event():
     ]
 
 
+def test_passing_mandatory_callbacks():
+    cb_handler = CallbacksHandler(training_loss=TrainingLossCallback())
+    assert (
+        len([cb for cb in cb_handler._all if isinstance(cb, TrainingLossCallback)]) == 1
+    )
+
+
 def test_checkpoints(tmp_path):
     maps = Maps(tmp_path)
     maps.training.create_split(1)

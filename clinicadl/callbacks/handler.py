@@ -70,6 +70,7 @@ ONLY_ONE = [
     MonitorCallback,
     TrainingLossCallback,
     TrainingCheckpointCallback,
+    MetricsSaverCallback,
 ]
 
 
@@ -170,7 +171,7 @@ class CallbacksHandler(HasConfig[CallbacksHandlerConfig]):
     )
     def __init__(
         self,
-        callbacks: Optional[Sequence[Callback] | Mapping[str, Callback]] = None,
+        callbacks: Optional[Sequence[Callback]] = None,
         **named_callbacks: Callback,
     ):
         if callbacks is not None and named_callbacks:
@@ -334,7 +335,9 @@ class CallbacksHandler(HasConfig[CallbacksHandlerConfig]):
         """
         Adds the mandatory callbacks.
         """
-        callbacks.extend(cls._get_mandatory())
+        for callback in cls._get_mandatory():
+            if not any(isinstance(cb, type(callback)) for cb in callbacks):
+                callbacks.append(callback)
 
     @classmethod
     def _add_defaults(cls, callbacks: list[Callback]) -> None:
