@@ -48,7 +48,6 @@ jobs:
               litellm.register_model({
                   "gpt-5.3-codex": _chat,
                   "gpt-5.4": _chat,
-                  "mistral/codestral-latest": _chat,
               })
           except Exception as e:
               import sys
