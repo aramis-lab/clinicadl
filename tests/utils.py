@@ -27,11 +27,11 @@ def setup_ddp(rank: int, world_size: int, port: int, use_cuda: bool = True) -> N
     os.environ["MASTER_ADDR"] = "localhost"
     os.environ["MASTER_PORT"] = str(port)
     backend = "nccl" if use_cuda else "gloo"
-    kwargs = {} if use_cuda else {"timeout": timedelta(seconds=30)}
+    kwargs = {}
     if not use_cuda and sys.platform == "win32":
         # Windows PyTorch wheels may not include the libuv TCP store backend.
         kwargs["init_method"] = "env://?use_libuv=0"
-    dist.init_process_group(backend, rank=rank, world_size=world_size, **kwargs)
+    dist.init_process_group(backend, rank=rank, world_size=world_size, timeout=timedelta(seconds=30), **kwargs)
 
 
 def ddp_cleanup() -> None:
@@ -63,32 +63,28 @@ def ddp_test(
     func: callable, world_size: int, *, use_cuda: bool = True, timeout: float = 120
 ) -> None:
     """
-    Launch workers. CPU mode is bounded by ``timeout`` seconds, including startup.
+    Launch workers. Bounded by ``timeout`` seconds, including startup.
     """
     port = np.random.randint(10000, 20000)
-    if use_cuda:
-        mp.spawn(func, args=(world_size, port), nprocs=world_size, join=True)
-        return
-
     context = mp.spawn(
-        func, args=(world_size, port, False), nprocs=world_size, join=False
+        func, args=(world_size, port, use_cuda), nprocs=world_size, join=False
     )
     deadline = monotonic() + timeout
     try:
         while not context.join(timeout=min(1, max(0, deadline - monotonic()))):
             if monotonic() >= deadline:
                 raise TimeoutError(
-                    "CPU distributed test workers did not finish in time."
+                    "Distributed test workers did not finish in time."
                 )
     finally:
         for process in context.processes:
             if process.is_alive():
-                process.terminate()
+                process.terminate()         # 1. ask all of them to stop (SIGTERM)
         for process in context.processes:
-            process.join(timeout=5)
-            if process.is_alive():
-                process.kill()
-                process.join()
+            process.join(timeout=5)         # 2. give each one a moment to exit
+            if process.is_alive():          # 3. check that it has exited
+                process.kill()              # 4. otherwise kill
+                process.join()              # 5. make sure the killed process actually go again
 
 
 def compare_maps_dir(

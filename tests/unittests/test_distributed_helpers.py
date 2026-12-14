@@ -12,14 +12,14 @@ from tests import utils
 
 
 @utils.ddp_wrapper
-def sum_on_cpu(rank):
+def sum(rank):
     value = torch.tensor([rank + 1])
     dist.all_reduce(value)
     assert value.item() == 3
 
 
 @utils.ddp_wrapper
-def fail_on_cpu(rank):
+def fail(rank):
     if rank == 0:
         raise RuntimeError("intentional worker failure")
     time.sleep(60)
@@ -37,11 +37,15 @@ def test_setup_ddp_selects_backend(monkeypatch, use_cuda):
     monkeypatch.setattr(torch.cuda, "device_count", Mock(return_value=2))
     monkeypatch.setattr(torch.cuda, "set_device", set_device)
     utils.setup_ddp(1, 2, 12345, use_cuda=use_cuda)
-    kwargs = {} if use_cuda else {"timeout": timedelta(seconds=30)}
+    kwargs = {}
     if not use_cuda and sys.platform == "win32":
         kwargs["init_method"] = "env://?use_libuv=0"
     initialize.assert_called_once_with(
-        "nccl" if use_cuda else "gloo", rank=1, world_size=2, **kwargs
+        "nccl" if use_cuda else "gloo",
+        rank=1,
+        world_size=2,
+        timeout=timedelta(seconds=30),
+        **kwargs,
     )
     if use_cuda:
         set_device.assert_called_once_with(1)
@@ -65,34 +69,74 @@ def test_wrapper_preserves_setup_error(monkeypatch):
     )
     monkeypatch.setattr(dist, "is_initialized", lambda: False)
     with pytest.raises(RuntimeError, match="setup failed"):
-        sum_on_cpu(0, 2, 12345, False)
+        sum(0, 2, 12345, False)
 
 
-def test_default_launch_keeps_gpu_arguments(monkeypatch):
-    spawn = Mock()
-    monkeypatch.setattr(utils.mp, "spawn", spawn)
-    monkeypatch.setattr(utils.np.random, "randint", lambda *args: 12345)
-    utils.ddp_test(sum_on_cpu, 2)
-    spawn.assert_called_once_with(sum_on_cpu, args=(2, 12345), nprocs=2, join=True)
-
-
-@pytest.mark.skipif(not dist.is_gloo_available(), reason="PyTorch Gloo unavailable")
-@pytest.mark.parametrize("worker", [sum_on_cpu, fail_on_cpu])
-def test_real_cpu_workers_finish_and_cleanup(worker):
+@pytest.mark.parametrize(
+    "worker,use_cuda",
+    [
+        pytest.param(
+            sum,
+            False,
+            marks=pytest.mark.skipif(
+                not dist.is_gloo_available(), reason="PyTorch Gloo unavailable"
+            ),
+        ),
+        pytest.param(
+            fail,
+            False,
+            marks=pytest.mark.skipif(
+                not dist.is_gloo_available(), reason="PyTorch Gloo unavailable"
+            ),
+        ),
+        pytest.param(
+            sum,
+            True,
+            marks=pytest.mark.skipif(
+                torch.cuda.device_count() < 2, reason="No more than 1 GPU available"
+            ),
+        ),
+        pytest.param(
+            fail,
+            True,
+            marks=pytest.mark.skipif(
+                torch.cuda.device_count() < 2, reason="No more than 1 GPU available"
+            ),
+        ),
+    ],
+)
+def test_real_workers_finish_and_cleanup(worker, use_cuda):
     previous = {p.pid for p in multiprocessing.active_children()}
-    if worker is fail_on_cpu:
+    if worker is fail:
         with pytest.raises(
             torch.multiprocessing.ProcessRaisedException,
             match="intentional worker failure",
         ):
-            utils.ddp_test(worker, 2, use_cuda=False)
+            utils.ddp_test(worker, 2, use_cuda=use_cuda)
     else:
-        utils.ddp_test(worker, 2, use_cuda=False)
+        utils.ddp_test(worker, 2, use_cuda=use_cuda)
     assert {p.pid for p in multiprocessing.active_children()} <= previous
 
 
-def test_cpu_timeout_stops_workers():
+@pytest.mark.parametrize(
+    "use_cuda",
+    [
+        pytest.param(
+            False,
+            marks=pytest.mark.skipif(
+                not dist.is_gloo_available(), reason="PyTorch Gloo unavailable"
+            ),
+        ),
+        pytest.param(
+            True,
+            marks=pytest.mark.skipif(
+                torch.cuda.device_count() < 2, reason="No more than 1 GPU available"
+            ),
+        ),
+    ],
+)
+def test_timeout_stops_workers(use_cuda):
     previous = {p.pid for p in multiprocessing.active_children()}
     with pytest.raises(TimeoutError, match="did not finish"):
-        utils.ddp_test(wait_forever, 2, use_cuda=False, timeout=1)
+        utils.ddp_test(wait_forever, 2, use_cuda=use_cuda, timeout=1)
     assert {p.pid for p in multiprocessing.active_children()} <= previous
