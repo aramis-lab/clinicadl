@@ -1,7 +1,8 @@
-from typing import Callable, Optional, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 import torch
 from monai.inferers import SliceInferer
+from monai.utils import ensure_tuple
 from pydantic import PositiveInt
 
 from clinicadl.transforms.extraction.slice import SliceDirection
@@ -126,10 +127,70 @@ class SlicesToImageInferer(Batched3DTo3DInferer, HasConfig[SlicesToImageInfererC
         shape_2d = list(tensor.shape[2:])
         shape_2d.pop(self.config.slice_direction)
 
-        inferer = SliceInferer(
+        inferer = SliceInfererFix(
             spatial_dim=self.config.slice_direction,
             roi_size=shape_2d,  # we always keep the whole slice here
             sw_batch_size=self.config.batch_size,
         )
 
         return inferer(inputs=tensor, network=network, **kwargs)
+
+
+# TODO - remove when issue is fixed:
+class SliceInfererFix(SliceInferer):
+    """
+    Patch class that fixes issues with kwargs in monai.inferers.SliceInferer.__call__: https://github.com/Project-MONAI/MONAI/issues/9347
+    """
+
+    def __call__(
+        self,
+        inputs: torch.Tensor,
+        network: Callable[
+            ..., torch.Tensor | Sequence[torch.Tensor] | dict[Any, torch.Tensor]
+        ],
+        *args: Any,
+        **kwargs: Any,
+    ) -> torch.Tensor | tuple[torch.Tensor, ...] | dict[Any, torch.Tensor]:
+        """
+        Adapted from https://github.com/Project-MONAI/MONAI/blob/a85d75e11cdd9c6d6d13500dc7f3960dd07dd7d3/monai/inferers/inferer.py#L772
+        """
+        if self.spatial_dim > 2:
+            raise ValueError(
+                "`spatial_dim` can only be `0, 1, 2` with `[H, W, D]` respectively."
+            )
+
+        # Check if ``roi_size`` tuple is 2D and ``inputs`` tensor is 3D
+        self.roi_size = ensure_tuple(self.roi_size)
+        if len(self.orig_roi_size) == 2 and len(inputs.shape[2:]) == 3:
+            self.roi_size = list(self.orig_roi_size)
+            self.roi_size.insert(self.spatial_dim, 1)
+        else:
+            raise RuntimeError(
+                f"Currently, only 2D `roi_size` ({self.orig_roi_size}) with 3D `inputs` tensor (shape={inputs.shape}) is supported."
+            )
+
+        # shape check for condition
+        condition = kwargs.get("condition", None)
+        if condition is not None and condition.shape != inputs.shape:
+            raise ValueError(
+                f"`condition` must match shape of `inputs` ({inputs.shape}), but got {condition.shape}"
+            )
+
+        # Here are the modifications
+        if condition is not None:
+            return super(SliceInferer, self).__call__(
+                inputs=inputs,
+                network=lambda x, *args, **kwargs: self.network_wrapper(
+                    network, x, *args, **kwargs
+                ),
+                condition=condition,
+                **kwargs,
+            )
+        else:
+            return super(SliceInferer, self).__call__(
+                inputs=inputs,
+                network=lambda x, *args, **kwargs: self.network_wrapper(
+                    network, x, *args, **kwargs
+                ),
+                **kwargs,
+            )

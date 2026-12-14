@@ -1,7 +1,9 @@
 import os
 import re
 import shutil
+from ast import Call
 from contextlib import nullcontext
+from gc import callbacks
 from pathlib import Path
 from unittest.mock import ANY, MagicMock, Mock, call, patch
 
@@ -72,7 +74,18 @@ def _setup_real_model():
 
 
 @pytest.fixture()
-def trainer(tmp_path) -> Trainer:
+def callbacks_handler() -> CallbacksHandler:
+    cb_handler = CallbacksHandler(
+        mock=(mock := Mock(spec=Callback)), mock_2=Mock(spec=Callback)
+    )
+    cb_handler._first_and_last = []
+    cb_handler._ordered = [mock]
+
+    return cb_handler
+
+
+@pytest.fixture()
+def trainer(tmp_path, callbacks_handler) -> Trainer:
     optim = Mock()
     optim.num_epochs = 5
     cb = Callback()
@@ -82,10 +95,8 @@ def trainer(tmp_path) -> Trainer:
         model=Mock(),
         metrics={},
         optimization=optim,
-        callbacks=(list_callbacks := [Callback(), Mock(spec=Callback)]),
+        callbacks=callbacks_handler,
     )
-    trainer._callbacks._first_and_last = []  # not to call all the callbacks
-    trainer._callbacks._ordered = list_callbacks  # not to call all the callbacks
 
     return trainer
 
@@ -130,14 +141,14 @@ class TestSideMethods:
             model=model,
             metrics={"my_metric": custom_metric},
             optimization=optimization,
-            callbacks=[cb],
+            callbacks={"cb": cb},
         )
         assert trainer.maps.path == tmp_path / "maps"
         assert trainer.model is model
         assert list(trainer.metrics.metrics.keys()) == ["my_metric"]
         assert trainer.optimization is optimization
-        assert trainer.callbacks.callbacks[-3] is cb
-        trainer.callbacks.callbacks[-3].on_trainer_init.assert_called_once_with(
+        assert trainer.callbacks.user_callbacks["cb"] is cb
+        trainer.callbacks.user_callbacks["cb"].on_trainer_init.assert_called_once_with(
             model=model,
             maps=trainer.maps,
             state=trainer.state,
@@ -149,7 +160,7 @@ class TestSideMethods:
         assert trainer._initial_state_dict is None
 
         metrics = MetricsHandler(my_metric=custom_metric)
-        callbacks = CallbacksHandler([cb])
+        callbacks = CallbacksHandler(cb=cb)
         optimization.reset_model = False
         trainer = Trainer(
             maps=Maps(tmp_path / "maps"),
@@ -177,6 +188,12 @@ class TestSideMethods:
         assert len(trainer.callbacks.config.callbacks) == 0
         assert list(trainer.metrics.metrics.keys()) == ["loss"]
 
+        # legacy
+        trainer = Trainer(
+            tmp_path / "maps", model=model, overwrite=True, callbacks=[cb]
+        )
+        assert trainer.callbacks.user_callbacks["Callback"] is cb
+
     def test_add_metrics(self, trainer: Trainer, tmp_path, custom_metric):
         maps = _add_maps_to_trainer(trainer, tmp_path)
         trainer.add_metrics(my_metric=custom_metric)
@@ -190,9 +207,10 @@ class TestSideMethods:
 
         maps = _add_maps_to_trainer(trainer, tmp_path)
 
-        assert len(trainer.callbacks.callbacks) == 6
-        trainer.add_callbacks([CustomCallback()])
-        assert isinstance(trainer.callbacks.callbacks[-3], CustomCallback)
+        trainer.add_callbacks(new_custom=CustomCallback())
+        assert isinstance(
+            trainer.callbacks.user_callbacks["new_custom"], CustomCallback
+        )
         f = maps.open_file(maps.callbacks_json)
         assert len(f["callbacks"]) == 3
 
@@ -291,9 +309,11 @@ class TestSideMethods:
         assert not os.environ.get("CLINICADL_DETERMINISTIC")
 
     def test_exception_context(self, trainer: Trainer):
-        with pytest.raises(ValueError), trainer._exception_context():
+        with pytest.raises(ValueError), trainer._exception_context(
+            callbacks_handler=CallbacksHandler(cb=(mock := Mock(spec=Callback)))
+        ):
             raise (e := ValueError())
-        trainer.callbacks.callbacks[-3].on_exception.assert_called_once_with(
+        mock.on_exception.assert_called_once_with(
             model=ANY, maps=ANY, state=ANY, exception=e
         )
 
@@ -402,9 +422,11 @@ class TestSideMethods:
         e = ValueError()
         trainer._call_event(
             "on_exception",
+            callbacks_handler=(mock := Mock()),
             exception=e,
         )
-        trainer.callbacks.callbacks[-3].on_exception.assert_called_once_with(
+        mock.call_event.assert_called_once_with(
+            "on_exception",
             model=trainer.model,
             maps=trainer.maps,
             state=trainer.state,
@@ -621,6 +643,7 @@ class TestTrain:
         _add_maps_to_trainer(trainer, tmp_path)
 
         trainer._train = Mock()
+        trainer._call_event = Mock()
         split = Mock()
         split.index = 2
 
@@ -630,18 +653,23 @@ class TestTrain:
                 split,
                 computational=(comp := ComputationalConfig(seed=7, deterministic=True)),
                 metrics=["loss"],
+                callbacks=["mock"],
             )
         warnings.catch_warnings.assert_called_once()
         warnings.simplefilter.assert_called_once()
-        trainer._train.assert_called_once_with(
-            split=split, computational=comp, metrics=["loss"], resume=False
-        )
-        trainer.callbacks.callbacks[-3].on_exception.assert_called()
+        train_args = trainer._train.call_args.kwargs
+        assert train_args["split"] is split
+        assert train_args["computational"] is comp
+        assert train_args["metrics"] == ["loss"]
+        assert train_args["resume"] is False
+        assert list(train_args["callbacks_handler"].user_callbacks.keys()) == ["mock"]
+        assert isinstance(trainer._call_event.call_args.kwargs["exception"], ValueError)
+        assert trainer._call_event.call_args.args[0] == "on_exception"
         assert trainer.maps.training.splits[2].path.exists()
         assert torch.initial_seed() != 7
         assert not os.environ.get("CLINICADL_DETERMINISTIC")
 
-    def test__train(self, trainer: Trainer, custom_metric):
+    def test__train(self, trainer: Trainer, custom_metric, callbacks_handler):
         trainer._metrics = MetricsHandler(loss=custom_metric, my_metric=custom_metric)
         trainer._metrics.init_metrics()
         trainer._model.build_optimizers.return_value = (optimizers := {"optim": Mock()})
@@ -653,7 +681,13 @@ class TestTrain:
         trainer._model_to = Mock()
         trainer._train_loop = Mock()
 
-        trainer._train(split, computational=comp, metrics=["loss"], resume=False)
+        trainer._train(
+            split,
+            computational=comp,
+            metrics=["loss"],
+            resume=False,
+            callbacks_handler=callbacks_handler,
+        )
 
         metrics = trainer._train_loop.call_args.kwargs["metrics"]
         assert list(metrics.metrics.keys()) == ["loss"]
@@ -662,7 +696,7 @@ class TestTrain:
             split=split, metrics=metrics, optimizers=optimizers
         )
         trainer._model_to.assert_called_once_with(comp)
-        trainer.callbacks.callbacks[-3].on_train_start.assert_called_once_with(
+        callbacks_handler.user_callbacks["mock"].on_train_start.assert_called_once_with(
             model=trainer.model,
             maps=trainer.maps,
             state=trainer.state,
@@ -680,8 +714,9 @@ class TestTrain:
             grad_scaler=scaler,
             metrics=metrics,
             computational=comp,
+            callbacks_handler=callbacks_handler,
         )
-        trainer.callbacks.callbacks[-3].on_train_end.assert_called_once_with(
+        callbacks_handler.user_callbacks["mock"].on_train_end.assert_called_once_with(
             model=trainer.model,
             maps=trainer.maps,
             state=trainer.state,
@@ -689,11 +724,17 @@ class TestTrain:
 
         # resume and metrics=None
         trainer._train_loop.reset_mock()
-        trainer.callbacks.callbacks[-3].reset_mock()
+        callbacks_handler.user_callbacks["mock"].reset_mock()
 
-        trainer._train(split, computational=comp, metrics=None, resume=True)
+        trainer._train(
+            split,
+            computational=comp,
+            metrics=None,
+            resume=True,
+            callbacks_handler=callbacks_handler,
+        )
 
-        trainer.callbacks.callbacks[-3].on_resume.assert_called_once_with(
+        callbacks_handler.user_callbacks["mock"].on_resume.assert_called_once_with(
             model=trainer.model,
             maps=trainer.maps,
             state=trainer.state,
@@ -711,8 +752,9 @@ class TestTrain:
             grad_scaler=scaler,
             metrics=trainer.metrics,
             computational=comp,
+            callbacks_handler=callbacks_handler,
         )
-        trainer.callbacks.callbacks[-3].on_train_end.assert_called_once_with(
+        callbacks_handler.user_callbacks["mock"].on_train_end.assert_called_once_with(
             model=trainer.model,
             maps=trainer.maps,
             state=trainer.state,
@@ -722,7 +764,7 @@ class TestTrain:
         "clinicadl.train.trainer.autocast",
         side_effect=lambda *args, **kwargs: nullcontext(),
     )
-    def test_train_loop(self, autocast, trainer: Trainer):
+    def test_train_loop(self, autocast, trainer: Trainer, callbacks_handler):
         split = Mock()
         split.train_loader = MagicMock()
         split.train_loader.__len__.return_value = 3
@@ -736,7 +778,7 @@ class TestTrain:
         def early_stop(*, state, **kwargs):
             state.should_stop = state.current_epoch == 4
 
-        trainer.callbacks.callbacks[-3].on_epoch_end.side_effect = early_stop
+        callbacks_handler.user_callbacks["mock"].on_epoch_end.side_effect = early_stop
         trainer.state.current_epoch = 0
         trainer.optimization.num_epochs = 5
         trainer.optimization.accumulation_steps = 2
@@ -750,7 +792,9 @@ class TestTrain:
         trainer._batch_to = Mock()
         trainer._validation = Mock()
 
-        trainer._train_loop(split, optimizers, grad_scaler, metrics, comp)
+        trainer._train_loop(
+            split, optimizers, grad_scaler, metrics, comp, callbacks_handler
+        )
 
         assert trainer.state.should_stop
         assert trainer.state.current_epoch == 4
@@ -765,17 +809,20 @@ class TestTrain:
                 call(4, train_loader=split.train_loader),
             ]
         )
-        trainer.callbacks.callbacks[-3].on_epoch_start.assert_has_calls(
+        callbacks_handler.user_callbacks["mock"].on_epoch_start.assert_has_calls(
             [call(model=trainer.model, maps=trainer.maps, state=trainer.state)] * 4
         )
-        trainer.callbacks.callbacks[-3].on_epoch_end.assert_has_calls(
+        callbacks_handler.user_callbacks["mock"].on_epoch_end.assert_has_calls(
             [call(model=trainer.model, maps=trainer.maps, state=trainer.state)] * 4
         )
         trainer._validation.assert_called_once_with(
-            split.val_loader, metrics=metrics, computational=comp
+            split.val_loader,
+            metrics=metrics,
+            computational=comp,
+            callbacks_handler=callbacks_handler,
         )
         # batch level
-        trainer.callbacks.callbacks[-3].on_batch_start.assert_has_calls(
+        callbacks_handler.user_callbacks["mock"].on_batch_start.assert_has_calls(
             [
                 call(
                     model=trainer.model, maps=trainer.maps, state=trainer.state, batch=x
@@ -792,13 +839,13 @@ class TestTrain:
                 for x in batches * 4
             ]
         )
-        trainer.callbacks.callbacks[-3].on_batch_end.assert_has_calls(
+        callbacks_handler.user_callbacks["mock"].on_batch_end.assert_has_calls(
             [call(model=trainer.model, maps=trainer.maps, state=trainer.state)]
             * len(batches)
             * 4
         )
         # forward
-        trainer.callbacks.callbacks[-3].on_forward_step_start.assert_has_calls(
+        callbacks_handler.user_callbacks["mock"].on_forward_step_start.assert_has_calls(
             [
                 call(
                     model=trainer.model, maps=trainer.maps, state=trainer.state, batch=x
@@ -810,7 +857,9 @@ class TestTrain:
         autocast.assert_called_with(device_type="cuda", enabled=True)
         trainer.model.forward_step.assert_has_calls(map(lambda x: call(x), batches * 4))
         # backward
-        trainer.callbacks.callbacks[-3].on_backward_step_start.assert_has_calls(
+        callbacks_handler.user_callbacks[
+            "mock"
+        ].on_backward_step_start.assert_has_calls(
             [
                 call(
                     model=trainer.model,
@@ -826,14 +875,16 @@ class TestTrain:
         trainer.model.backward_step.assert_has_calls(
             [call("loss", grad_scaler=grad_scaler)] * len(batches) * 4
         )
-        trainer.callbacks.callbacks[-3].on_backward_step_end.assert_has_calls(
+        callbacks_handler.user_callbacks["mock"].on_backward_step_end.assert_has_calls(
             [call(model=trainer.model, maps=trainer.maps, state=trainer.state)]
             * len(batches)
             * 4
         )
         # optimization
         assert trainer._clip_gradients.call_count == 4
-        trainer.callbacks.callbacks[-3].on_optimization_step_start.assert_has_calls(
+        callbacks_handler.user_callbacks[
+            "mock"
+        ].on_optimization_step_start.assert_has_calls(
             [
                 call(
                     model=trainer.model,
@@ -851,7 +902,9 @@ class TestTrain:
         assert trainer.model.optimization_step.call_count == 4
         assert optimizers["opt1"].zero_grad.call_count == 4
         assert optimizers["opt2"].zero_grad.call_count == 4
-        trainer.callbacks.callbacks[-3].on_optimization_step_end.assert_has_calls(
+        callbacks_handler.user_callbacks[
+            "mock"
+        ].on_optimization_step_end.assert_has_calls(
             [
                 call(
                     model=trainer.model,
@@ -868,7 +921,7 @@ class TestTrain:
         "clinicadl.train.trainer.autocast",
         side_effect=lambda *args, **kwargs: nullcontext(),
     )
-    def test_train_loop_resume(self, autocast, trainer: Trainer):
+    def test_train_loop_resume(self, autocast, trainer: Trainer, callbacks_handler):
         split = Mock()
         split.train_loader = MagicMock()
         split.train_loader.__len__.return_value = 3
@@ -888,7 +941,9 @@ class TestTrain:
         trainer._batch_to = Mock()
         trainer._validation = Mock()
 
-        trainer._train_loop(split, optimizers, grad_scaler, metrics, comp)
+        trainer._train_loop(
+            split, optimizers, grad_scaler, metrics, comp, callbacks_handler
+        )
 
         assert not trainer.state.should_stop
         assert trainer.state.current_epoch == 5
@@ -896,16 +951,21 @@ class TestTrain:
         assert trainer.state.optim_step == 5 * 3
         trainer._validation.call_count == 5
 
-    def test_train_loop_real(self, trainer: Trainer):
+    def test_train_loop_real(self, trainer: Trainer, callbacks_handler):
         computational = ComputationalConfig(amp=False, channels_last=False, gpu=False)
-        self._real_test(trainer, computational)
+        self._real_test(trainer, computational, callbacks_handler)
 
     @pytest.mark.gpu
-    def test_train_loop_real_gpu(self, trainer: Trainer):
+    def test_train_loop_real_gpu(self, trainer: Trainer, callbacks_handler):
         computational = ComputationalConfig(amp=True, channels_last=True, gpu=True)
-        self._real_test(trainer, computational)
+        self._real_test(trainer, computational, callbacks_handler)
 
-    def _real_test(self, trainer: Trainer, computational: ComputationalConfig):
+    def _real_test(
+        self,
+        trainer: Trainer,
+        computational: ComputationalConfig,
+        callbacks_handler: CallbacksHandler,
+    ):
         from clinicadl.optim import OptimizationConfig
 
         loader = _setup_dataloader()
@@ -924,7 +984,12 @@ class TestTrain:
         scaler = computational.get_scaler()
 
         trainer._train_loop(
-            split, optimizers, scaler, metrics=Mock(), computational=computational
+            split,
+            optimizers,
+            scaler,
+            metrics=Mock(),
+            computational=computational,
+            callbacks_handler=callbacks_handler,
         )
 
 
@@ -955,9 +1020,13 @@ def test_resume(warnings, trainer: Trainer):
     warnings.catch_warnings.assert_called_once()
     warnings.simplefilter.assert_called_once()
     trainer._train.assert_called_once_with(
-        split=split_1, computational=comp, metrics=None, resume=True
+        split=split_1,
+        computational=comp,
+        metrics=None,
+        resume=True,
+        callbacks_handler=trainer.callbacks,
     )
-    trainer.callbacks.callbacks[-3].on_exception.assert_called()
+    trainer.callbacks.user_callbacks["mock"].on_exception.assert_called()
     assert torch.initial_seed() != 7
     assert not os.environ.get("CLINICADL_DETERMINISTIC")
     trainer._check_split_exists.assert_called_once_with(1)
@@ -970,7 +1039,11 @@ def test_resume(warnings, trainer: Trainer):
     with pytest.raises(ValueError):
         trainer.resume(split_idx=2, split=split_2)
     trainer._train.assert_called_once_with(
-        split=split_2, computational=comp, metrics=None, resume=True
+        split=split_2,
+        computational=comp,
+        metrics=None,
+        resume=True,
+        callbacks_handler=trainer.callbacks,
     )
 
 
@@ -988,6 +1061,7 @@ class TestValidation:
         trainer._get_old_computational_config.return_value = (
             comp := ComputationalConfig(seed=7, deterministic=True)
         )
+        trainer._call_event = Mock()
 
         trainer._validate.side_effect = _simulate_workflow
         with pytest.raises(ValueError):
@@ -996,23 +1070,26 @@ class TestValidation:
                 metrics=["loss"],
                 dataloader=(loader := Mock()),
                 model_checkpoint="x",
+                callbacks=["mock"],
             )
         trainer.maps.read.assert_called_once()
         warnings.catch_warnings.assert_called_once()
         warnings.simplefilter.assert_called_once()
         trainer._check_split_exists.assert_called_once_with(0)
-        trainer._validate.assert_called_once_with(
-            split_idx=0,
-            metrics=["loss"],
-            dataloader=loader,
-            model_checkpoint="x",
-            computational=comp,
-        )
-        trainer.callbacks.callbacks[-3].on_exception.assert_called()
+        validate_args = trainer._validate.call_args.kwargs
+        assert validate_args["split_idx"] == 0
+        assert validate_args["metrics"] == ["loss"]
+        assert validate_args["dataloader"] is loader
+        assert validate_args["model_checkpoint"] == "x"
+        assert validate_args["computational"] is comp
+        assert list(validate_args["callbacks_handler"].user_callbacks.keys()) == [
+            "mock"
+        ]
+        assert trainer._call_event.call_args.args[0] == "on_exception"
         assert torch.initial_seed() != 7
         assert not os.environ.get("CLINICADL_DETERMINISTIC")
 
-    def test__validate(self, custom_metric, trainer: Trainer):
+    def test__validate(self, custom_metric, trainer: Trainer, callbacks_handler):
         trainer._maps = Maps(MAPS_PATH)
         trainer.maps.read()
         trainer._metrics = MetricsHandler(loss=custom_metric, my_metric=custom_metric)
@@ -1032,6 +1109,7 @@ class TestValidation:
             dataloader=None,
             model_checkpoint="best-loss",
             computational=(comp := Mock()),
+            callbacks_handler=callbacks_handler,
         )
         metrics = trainer._evaluation_loop.call_args.kwargs["metrics"]
         assert list(metrics.metrics.keys()) == ["loss"]
@@ -1045,9 +1123,14 @@ class TestValidation:
         )
         trainer._model_to.assert_called_once_with(comp)
         trainer._evaluation_loop.assert_called_once_with(
-            loader, metrics=metrics, computational=comp
+            loader,
+            metrics=metrics,
+            computational=comp,
+            callbacks_handler=callbacks_handler,
         )
-        trainer.callbacks.callbacks[-3].on_validate_start.assert_called_once_with(
+        callbacks_handler.user_callbacks[
+            "mock"
+        ].on_validate_start.assert_called_once_with(
             model=trainer.model,
             maps=trainer.maps,
             state=trainer.state,
@@ -1057,7 +1140,9 @@ class TestValidation:
             callbacks=trainer.callbacks,
             computational=comp,
         )
-        trainer.callbacks.callbacks[-3].on_validate_end.assert_called_once_with(
+        callbacks_handler.user_callbacks[
+            "mock"
+        ].on_validate_end.assert_called_once_with(
             model=trainer.model,
             maps=trainer.maps,
             state=trainer.state,
@@ -1073,6 +1158,8 @@ class TestValidation:
             metrics=["loss"],
             dataloader=(loader := Mock()),
             model_checkpoint=None,
+            computational=ComputationalConfig(),
+            callbacks_handler=callbacks_handler,
         )
 
         trainer._get_dataloader.assert_not_called()
@@ -1092,10 +1179,10 @@ class TestValidation:
             ]
         )
         trainer._evaluation_loop.assert_has_calls(
-            [call(loader, metrics=ANY, computational=ANY)] * 3
+            [call(loader, metrics=ANY, computational=ANY, callbacks_handler=ANY)] * 3
         )
 
-    def test_validation(self, trainer: Trainer):
+    def test_validation(self, trainer: Trainer, callbacks_handler):
         trainer._reset_validation = Mock()
         trainer._evaluation_loop = Mock()
 
@@ -1104,20 +1191,29 @@ class TestValidation:
             (loader := Mock()),
             metrics=(metrics := Mock()),
             computational=(comp := Mock()),
+            callbacks_handler=callbacks_handler,
         )
 
         trainer._reset_validation.assert_called_once_with(loader, metrics)
         trainer._evaluation_loop.assert_called_once_with(
-            loader, metrics=metrics, epoch=2, computational=comp
+            loader,
+            metrics=metrics,
+            epoch=2,
+            computational=comp,
+            callbacks_handler=callbacks_handler,
         )
-        trainer.callbacks.callbacks[-3].on_validation_start.assert_called_once_with(
+        callbacks_handler.user_callbacks[
+            "mock"
+        ].on_validation_start.assert_called_once_with(
             model=trainer.model,
             maps=trainer.maps,
             state=trainer.state,
             dataloader=loader,
             metrics=metrics,
         )
-        trainer.callbacks.callbacks[-3].on_validation_end.assert_called_once_with(
+        callbacks_handler.user_callbacks[
+            "mock"
+        ].on_validation_end.assert_called_once_with(
             model=trainer.model,
             maps=trainer.maps,
             state=trainer.state,
@@ -1133,6 +1229,7 @@ class TestTest:
     def test_test(self, warnings, trainer: Trainer):
         trainer._test = Mock()
         trainer._test.side_effect = _simulate_workflow
+        trainer._call_event = Mock()
         with pytest.raises(ValueError):
             trainer.test(
                 model_checkpoint="x",
@@ -1140,21 +1237,22 @@ class TestTest:
                 group_name="y",
                 dataloader=(loader := Mock()),
                 computational=(comp := ComputationalConfig(deterministic=True, seed=7)),
+                callbacks=["mock"],
             )
-        trainer._test.assert_called_once_with(
-            model_checkpoint="x",
-            metrics=["loss"],
-            group_name="y",
-            dataloader=loader,
-            computational=comp,
-        )
-        trainer.callbacks.callbacks[-3].on_exception.assert_called()
+        test_args = trainer._test.call_args.kwargs
+        assert test_args["model_checkpoint"] == "x"
+        assert test_args["metrics"] == ["loss"]
+        assert test_args["group_name"] == "y"
+        assert test_args["dataloader"] is loader
+        assert test_args["computational"] is comp
+        assert list(test_args["callbacks_handler"].user_callbacks.keys()) == ["mock"]
+        assert trainer._call_event.call_args.args[0] == "on_exception"
         warnings.catch_warnings.assert_called_once()
         warnings.simplefilter.assert_called_once()
         assert torch.initial_seed() != 7
         assert not os.environ.get("CLINICADL_DETERMINISTIC")
 
-    def test__test(self, custom_metric, trainer: Trainer):
+    def test__test(self, custom_metric, trainer: Trainer, callbacks_handler):
         trainer._maps = Maps(MAPS_PATH)
         trainer.maps.read()
         trainer._metrics = MetricsHandler(loss=custom_metric, my_metric=custom_metric)
@@ -1174,6 +1272,7 @@ class TestTest:
             group_name="X",
             dataloader=None,
             computational=(comp := Mock()),
+            callbacks_handler=callbacks_handler,
         )
 
         metrics = trainer._evaluation_loop.call_args.kwargs["metrics"]
@@ -1189,9 +1288,12 @@ class TestTest:
         )
         trainer._model_to.assert_called_once_with(comp)
         trainer._evaluation_loop.assert_called_once_with(
-            loader, metrics=metrics, computational=comp
+            loader,
+            metrics=metrics,
+            computational=comp,
+            callbacks_handler=callbacks_handler,
         )
-        trainer.callbacks.callbacks[-3].on_test_start.assert_called_once_with(
+        callbacks_handler.user_callbacks["mock"].on_test_start.assert_called_once_with(
             model=trainer.model,
             maps=trainer.maps,
             state=trainer.state,
@@ -1202,7 +1304,7 @@ class TestTest:
             callbacks=trainer.callbacks,
             computational=comp,
         )
-        trainer.callbacks.callbacks[-3].on_test_end.assert_called_once_with(
+        callbacks_handler.user_callbacks["mock"].on_test_end.assert_called_once_with(
             model=trainer.model,
             maps=trainer.maps,
             state=trainer.state,
@@ -1218,11 +1320,13 @@ class TestTest:
             metrics=None,
             group_name="X",
             dataloader=(loader := Mock()),
+            computational=ComputationalConfig(),
+            callbacks_handler=callbacks_handler,
         )
 
         trainer._get_dataloader.assert_not_called()
         trainer._evaluation_loop.assert_called_once_with(
-            ANY, metrics=trainer.metrics, computational=ANY
+            ANY, metrics=trainer.metrics, computational=ANY, callbacks_handler=ANY
         )
 
 
@@ -1231,7 +1335,7 @@ class TestEvaluationLoop:
         "clinicadl.train.trainer.autocast",
         side_effect=lambda *args, **kwargs: nullcontext(),
     )
-    def test_evaluation_loop(self, autocast, trainer: Trainer):
+    def test_evaluation_loop(self, autocast, trainer: Trainer, callbacks_handler):
         def _simulate_evaluation(*args, **kwargs):
             assert not torch.is_grad_enabled()
             return "out"
@@ -1250,6 +1354,7 @@ class TestEvaluationLoop:
             metrics=metrics,
             computational=(comp := ComputationalConfig(amp=True)),
             epoch=None,
+            callbacks_handler=callbacks_handler,
         )
 
         trainer.state.current_val_batch == 3
@@ -1263,7 +1368,7 @@ class TestEvaluationLoop:
         autocast.assert_called_with(device_type="cuda", enabled=True)
         metrics.assert_has_calls([call("out", epoch=None)] * len(batches))
         metrics.aggregate.assert_called_once_with(epoch=None)
-        trainer.callbacks.callbacks[-3].on_batch_start.assert_has_calls(
+        callbacks_handler.user_callbacks["mock"].on_batch_start.assert_has_calls(
             [
                 call(
                     model=trainer.model,
@@ -1274,7 +1379,9 @@ class TestEvaluationLoop:
                 for batch in batches
             ]
         )
-        trainer.callbacks.callbacks[-3].on_evaluation_step_start.assert_has_calls(
+        callbacks_handler.user_callbacks[
+            "mock"
+        ].on_evaluation_step_start.assert_has_calls(
             [
                 call(
                     model=trainer.model,
@@ -1285,7 +1392,9 @@ class TestEvaluationLoop:
                 for batch in batches
             ]
         )
-        trainer.callbacks.callbacks[-3].on_metrics_computation_start.assert_has_calls(
+        callbacks_handler.user_callbacks[
+            "mock"
+        ].on_metrics_computation_start.assert_has_calls(
             [
                 call(
                     model=trainer.model,
@@ -1297,7 +1406,9 @@ class TestEvaluationLoop:
             ]
             * len(batches)
         )
-        trainer.callbacks.callbacks[-3].on_metrics_computation_end.assert_has_calls(
+        callbacks_handler.user_callbacks[
+            "mock"
+        ].on_metrics_computation_end.assert_has_calls(
             [
                 call(
                     model=trainer.model,
@@ -1308,7 +1419,7 @@ class TestEvaluationLoop:
             ]
             * len(batches)
         )
-        trainer.callbacks.callbacks[-3].on_batch_end.assert_has_calls(
+        callbacks_handler.user_callbacks["mock"].on_batch_end.assert_has_calls(
             [call(model=trainer.model, maps=trainer.maps, state=trainer.state)]
             * len(batches)
         )
@@ -1321,21 +1432,27 @@ class TestEvaluationLoop:
             metrics=metrics,
             computational=(comp := ComputationalConfig(amp=True)),
             epoch=None,
+            callbacks_handler=callbacks_handler,
         )
         trainer.state.current_test_batch == 3
         metrics.assert_has_calls([call("out", epoch=None)] * len(batches))
         metrics.aggregate.assert_called_once_with(epoch=None)
 
-    def test_evaluation_loop_real(self, trainer: Trainer):
+    def test_evaluation_loop_real(self, trainer: Trainer, callbacks_handler):
         computational = ComputationalConfig(amp=False, channels_last=False, gpu=False)
-        self._real_test(trainer, computational)
+        self._real_test(trainer, computational, callbacks_handler)
 
     @pytest.mark.gpu
-    def test_evaluation_loop_real_gpu(self, trainer: Trainer):
+    def test_evaluation_loop_real_gpu(self, trainer: Trainer, callbacks_handler):
         computational = ComputationalConfig(amp=True, channels_last=True, gpu=True)
-        self._real_test(trainer, computational)
+        self._real_test(trainer, computational, callbacks_handler)
 
-    def _real_test(self, trainer: Trainer, computational: ComputationalConfig):
+    def _real_test(
+        self,
+        trainer: Trainer,
+        computational: ComputationalConfig,
+        callbacks_handler: CallbacksHandler,
+    ):
         loader = _setup_dataloader()
 
         trainer._model = _setup_real_model()
@@ -1343,7 +1460,12 @@ class TestEvaluationLoop:
         metrics = MetricsHandler(metric=MSEMetricConfig())
         metrics.init_metrics()
 
-        trainer._evaluation_loop(loader, metrics, computational=computational)
+        trainer._evaluation_loop(
+            loader,
+            metrics,
+            computational=computational,
+            callbacks_handler=callbacks_handler,
+        )
 
 
 def test_from_maps(tmp_path, custom_metric):
@@ -1379,20 +1501,20 @@ def test_from_maps(tmp_path, custom_metric):
         model=model_with_config,
         optimization=OptimizationConfig(num_epochs=7),
         metrics={"mse": MSEMetricConfig()},
-        callbacks=[LoggerCallback(save_logs=False)],
+        callbacks={"logger": LoggerCallback(save_logs=False)},
         overwrite=True,
     )
     trainer = Trainer.from_maps(tmp_path)
     assert trainer.metrics.config.metric_names == ["mse"]
     assert trainer.optimization.num_epochs == 7
-    assert not trainer.callbacks.config.callbacks[0].config.save_logs
+    assert not trainer.callbacks.config.callbacks["logger"].config.save_logs
 
     # kwargs
     Trainer(
         maps=tmp_path,
         model=(model := _setup_real_model()),
         metrics=(metrics := {"mse": custom_metric}),
-        callbacks=[cb := Callback()],
+        callbacks=CallbacksHandler(cb=Callback()),
         overwrite=True,
     )
     with pytest.raises(
@@ -1412,7 +1534,12 @@ def test_from_maps(tmp_path, custom_metric):
         match="Cannot read the callbacks",
     ):
         Trainer.from_maps(tmp_path, model=Mock(), metrics=Mock())
-    trainer = Trainer.from_maps(tmp_path, model=model, metrics=metrics, callbacks=[cb])
+    trainer = Trainer.from_maps(
+        tmp_path,
+        model=model,
+        metrics=metrics,
+        callbacks=CallbacksHandler(cb=(cb := Callback())),
+    )
     assert trainer.model is model
     assert trainer.metrics.config.metrics.values["mse"].value is metrics["mse"]
-    assert trainer.callbacks.config.callbacks[0] is cb
+    assert trainer.callbacks.config.callbacks["cb"] is cb

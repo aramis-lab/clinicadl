@@ -24,7 +24,6 @@ from clinicadl.utils.dictionary.words import (
     SAMPLE_TYPE,
     SESSION_ID,
 )
-from clinicadl.utils.exceptions import add_note
 from clinicadl.utils.tsvtools import read_df
 from clinicadl.utils.typing import DataFrameType
 
@@ -271,8 +270,7 @@ class SamplerDataset(_MultiSamplesDataset):
                         participant, session
                     )
                 except Exception as e:
-                    add_note(
-                        e,
+                    e.add_note(
                         f"\nAn error occurred when reading the data of ({participant}, {session}) "
                         "to count the number of samples (see above).",
                     )

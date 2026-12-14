@@ -14,7 +14,6 @@ import pandas as pd
 from clinicadl.io.bids import Bids
 from clinicadl.utils.dictionary.utils import TSV_SEP
 from clinicadl.utils.enum import BaseEnum
-from clinicadl.utils.exceptions import add_note
 from clinicadl.utils.typing import PathType
 from clinicadl.utils.variables import SPACING_RTOL
 
@@ -197,8 +196,7 @@ def _check_intra_sample_consistency(data_point: DataPoint, attr: str, desc: str)
     try:
         return getattr(data_point, attr)
     except RuntimeError as exc:
-        add_note(
-            exc,
+        exc.add_note(
             f"\nAn error occurred when checking ({data_point.participant_id}, {data_point.session_id}) (see above). "
             f"If you don't care about {desc} consistency and want to ignore this error, please modify 'spatial_checks'.",
         )
