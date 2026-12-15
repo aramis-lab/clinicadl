@@ -17,6 +17,12 @@ def sum(rank):
     dist.all_reduce(value)
     assert value.item() == 3
 
+@utils.ddp_wrapper
+def sum_gpu(rank):
+    value = torch.tensor([rank + 1], device=f"cuda:{rank}")
+    dist.all_reduce(value)
+    assert value.item() == 3
+
 
 @utils.ddp_wrapper
 def fail(rank):
@@ -90,7 +96,7 @@ def test_wrapper_preserves_setup_error(monkeypatch):
             ),
         ),
         pytest.param(
-            sum,
+            sum_gpu,
             True,
             marks=pytest.mark.skipif(
                 torch.cuda.device_count() < 2, reason="No more than 1 GPU available"
