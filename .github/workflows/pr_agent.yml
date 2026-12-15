@@ -15,7 +15,8 @@ jobs:
       (
         startsWith(github.event.comment.body, '/review') ||
         startsWith(github.event.comment.body, '/improve') ||
-        startsWith(github.event.comment.body, '/describe')
+        startsWith(github.event.comment.body, '/describe') ||
+        startsWith(github.event.comment.body, '/ask')
       ) &&
       contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
     runs-on:
@@ -76,7 +77,7 @@ jobs:
 
           tokens = shlex.split(os.environ["COMMAND"])
 
-          allowed = {"review", "improve", "describe"}
+          allowed = {"review", "improve", "describe", "ask"}
           if not tokens or tokens[0] not in {
               "/" + cmd for cmd in allowed
           }:
