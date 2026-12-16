@@ -1,5 +1,6 @@
 import os
 import re
+import socket
 import sys
 from datetime import timedelta
 from functools import wraps
@@ -7,7 +8,6 @@ from pathlib import Path
 from time import monotonic
 from typing import Any, Optional
 
-import numpy as np
 import pandas as pd
 import torch
 import torch.distributed as dist
@@ -15,6 +15,15 @@ import torch.multiprocessing as mp
 
 from clinicadl.io.maps import Maps
 from clinicadl.utils.dictionary.suffixes import TSV
+
+
+def _find_free_port() -> int:
+    """
+    Bind and unbind a port to make sure is it free.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
 
 def setup_ddp(rank: int, world_size: int, port: int, use_cuda: bool = True) -> None:
@@ -69,7 +78,7 @@ def ddp_test(
     """
     Launch workers. Bounded by ``timeout`` seconds, including startup.
     """
-    port = np.random.randint(10000, 20000)
+    port = _find_free_port()
     context = mp.spawn(
         func, args=(world_size, port, use_cuda), nprocs=world_size, join=False
     )
