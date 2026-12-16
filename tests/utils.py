@@ -44,7 +44,13 @@ def setup_ddp(rank: int, world_size: int, port: int, use_cuda: bool = True) -> N
     if not use_cuda and sys.platform == "win32":
         # Windows PyTorch wheels may not include the libuv TCP store backend.
         kwargs["init_method"] = "env://?use_libuv=0"
-    dist.init_process_group(backend, rank=rank, world_size=world_size, timeout=timedelta(seconds=30), **kwargs)
+    dist.init_process_group(
+        backend,
+        rank=rank,
+        world_size=world_size,
+        timeout=timedelta(seconds=30),
+        **kwargs,
+    )
 
 
 def ddp_cleanup() -> None:
@@ -86,9 +92,7 @@ def ddp_test(
     try:
         while not context.join(timeout=min(1, max(0, deadline - monotonic()))):
             if monotonic() >= deadline:
-                raise TimeoutError(
-                    "Distributed test workers did not finish in time."
-                )
+                raise TimeoutError("Distributed test workers did not finish in time.")
     finally:
         for process in context.processes:
             if process.is_alive():
@@ -97,7 +101,11 @@ def ddp_test(
             process.join(timeout=5)         # 2. give each one a moment to exit
             if process.is_alive():          # 3. check that it has exited
                 process.kill()              # 4. otherwise kill
-                process.join()              # 5. make sure the killed process actually go again
+                process.join(timeout=5)     # 5. bound the final wait as well
+                if process.is_alive():
+                    raise RuntimeError(
+                        f"Distributed test worker {process.pid} could not be stopped."
+                    )
 
 
 def compare_maps_dir(
