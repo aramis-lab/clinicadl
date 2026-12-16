@@ -24,6 +24,10 @@ def setup_ddp(rank: int, world_size: int, port: int, use_cuda: bool = True) -> N
     if use_cuda:
         assert torch.cuda.device_count() >= world_size
         torch.cuda.set_device(rank)
+    else:
+        lo = {"darwin": "lo0", "linux": "lo"}.get(sys.platform)
+        if lo:
+            os.environ.setdefault("GLOO_SOCKET_IFNAME", lo)
     os.environ["MASTER_ADDR"] = "localhost"
     os.environ["MASTER_PORT"] = str(port)
     backend = "nccl" if use_cuda else "gloo"
