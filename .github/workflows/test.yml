@@ -46,6 +46,9 @@ jobs:
       !contains(needs.check-commit.outputs.head-commit-message, '[skip tests]') &&
       !contains(needs.check-commit.outputs.head-commit-message, '[only gpu]')
     runs-on: ${{ matrix.os }}
+    env:
+      TORCH_CPP_LOG_LEVEL: INFO
+      TORCH_DISTRIBUTED_DEBUG: DETAIL
     strategy:
       fail-fast: false
       matrix:
