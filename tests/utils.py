@@ -37,7 +37,7 @@ def setup_ddp(rank: int, world_size: int, port: int, use_cuda: bool = True) -> N
         lo = {"darwin": "lo0", "linux": "lo"}.get(sys.platform)
         if lo:
             os.environ.setdefault("GLOO_SOCKET_IFNAME", lo)
-    os.environ["MASTER_ADDR"] = "localhost"
+    os.environ["MASTER_ADDR"] = "127.0.0.1"
     os.environ["MASTER_PORT"] = str(port)
     backend = "nccl" if use_cuda else "gloo"
     kwargs = {}
