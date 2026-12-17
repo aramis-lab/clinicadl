@@ -41,7 +41,7 @@ def setup_ddp(rank: int, world_size: int, port: int, use_cuda: bool = True) -> N
     os.environ["MASTER_PORT"] = str(port)
     backend = "nccl" if use_cuda else "gloo"
     kwargs = {}
-    if not use_cuda and sys.platform == "win32":
+    if not use_cuda and sys.platform in ("win32", "darwin"):
         # Windows PyTorch wheels may not include the libuv TCP store backend.
         kwargs["init_method"] = "env://?use_libuv=0"
     dist.init_process_group(

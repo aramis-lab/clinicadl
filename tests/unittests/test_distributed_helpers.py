@@ -44,7 +44,7 @@ def test_setup_ddp_selects_backend(monkeypatch, use_cuda):
     monkeypatch.setattr(torch.cuda, "set_device", set_device)
     utils.setup_ddp(1, 2, 12345, use_cuda=use_cuda)
     kwargs = {}
-    if not use_cuda and sys.platform == "win32":
+    if not use_cuda and sys.platform in ("win32", "darwin"):
         kwargs["init_method"] = "env://?use_libuv=0"
     initialize.assert_called_once_with(
         "nccl" if use_cuda else "gloo",
