@@ -2,6 +2,7 @@ import os
 import re
 import socket
 import sys
+import tempfile
 from datetime import timedelta
 from functools import wraps
 from pathlib import Path
@@ -26,24 +27,37 @@ def _find_free_port() -> int:
         return s.getsockname()[1]
 
 
-def setup_ddp(rank: int, world_size: int, port: int, use_cuda: bool = True) -> None:
+def _get_rdv_file_path(port: int) -> Path:
+    """
+    Path of the file used for the CPU rendezvous, made unique by ``port``.
+    """
+    return Path(tempfile.gettempdir()) / f"clinicadl_ddp_store_{port}"
+
+
+def setup_ddp(
+    rank: int,
+    world_size: int,
+    port: int,
+    use_cuda: bool = True,
+    rdv_path: Optional[Path] = None,
+) -> None:
     """
     Set up a process group, using Gloo on CPU or NCCL on CUDA.
     """
+    kwargs = {}
     if use_cuda:
         assert torch.cuda.device_count() >= world_size
         torch.cuda.set_device(rank)
+        os.environ["MASTER_ADDR"] = "127.0.0.1"
+        os.environ["MASTER_PORT"] = str(port)
     else:
         lo = {"darwin": "lo0", "linux": "lo"}.get(sys.platform)
         if lo:
             os.environ.setdefault("GLOO_SOCKET_IFNAME", lo)
-    os.environ["MASTER_ADDR"] = "127.0.0.1"
-    os.environ["MASTER_PORT"] = str(port)
+        # File rendezvous instead of TCPStore: on macOS CI runners, clients
+        # time out connecting to the TCPStore server.
+        kwargs["init_method"] = rdv_path.as_uri()
     backend = "nccl" if use_cuda else "gloo"
-    kwargs = {}
-    if not use_cuda and sys.platform in ("win32", "darwin"):
-        # Windows PyTorch wheels may not include the libuv TCP store backend.
-        kwargs["init_method"] = "env://?use_libuv=0"
     dist.init_process_group(
         backend,
         rank=rank,
@@ -68,9 +82,9 @@ def ddp_wrapper(func: callable) -> callable:
     """
 
     @wraps(func)
-    def wrapped(rank, world_size, port, use_cuda=True, *args, **kwargs):
+    def wrapped(rank, world_size, port, use_cuda=True, rdv_path=None, *args, **kwargs):
         try:
-            setup_ddp(rank, world_size, port, use_cuda=use_cuda)
+            setup_ddp(rank, world_size, port, use_cuda=use_cuda, rdv_path=rdv_path)
             func(rank, *args, **kwargs)
         finally:
             ddp_cleanup()
@@ -85,8 +99,10 @@ def ddp_test(
     Launch workers. Bounded by ``timeout`` seconds, including startup.
     """
     port = _find_free_port()
+    rdv_path = _get_rdv_file_path(port)
+    rdv_path.unlink(missing_ok=True)
     context = mp.spawn(
-        func, args=(world_size, port, use_cuda), nprocs=world_size, join=False
+        func, args=(world_size, port, use_cuda, rdv_path), nprocs=world_size, join=False
     )
     deadline = monotonic() + timeout
     try:
@@ -96,16 +112,17 @@ def ddp_test(
     finally:
         for process in context.processes:
             if process.is_alive():
-                process.terminate()         # 1. ask all of them to stop (SIGTERM)
+                process.terminate()  # 1. ask all of them to stop (SIGTERM)
         for process in context.processes:
-            process.join(timeout=5)         # 2. give each one a moment to exit
-            if process.is_alive():          # 3. check that it has exited
-                process.kill()              # 4. otherwise kill
-                process.join(timeout=5)     # 5. bound the final wait as well
+            process.join(timeout=5)  # 2. give each one a moment to exit
+            if process.is_alive():  # 3. check that it has exited
+                process.kill()  # 4. otherwise kill
+                process.join(timeout=5)  # 5. bound the final wait as well
                 if process.is_alive():
                     raise RuntimeError(
                         f"Distributed test worker {process.pid} could not be stopped."
                     )
+        rdv_path.unlink(missing_ok=True)
 
 
 def compare_maps_dir(
@@ -194,9 +211,9 @@ def _compare_anything(content: Any, ref_content: Any) -> None:
     To compare any information that can be found in a MAPS.
     """
     if isinstance(content, dict) and isinstance(ref_content, dict):
-        assert set(content.keys()) == set(ref_content.keys()), (
-            f"OUT: {content.keys()}, REF: {ref_content.keys()}"
-        )
+        assert set(content.keys()) == set(
+            ref_content.keys()
+        ), f"OUT: {content.keys()}, REF: {ref_content.keys()}"
         for key in content:
             try:
                 _compare_anything(content[key], ref_content[key])

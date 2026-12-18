@@ -1,7 +1,7 @@
 import multiprocessing
-import sys
 import time
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
@@ -16,6 +16,7 @@ def sum(rank):
     value = torch.tensor([rank + 1])
     dist.all_reduce(value)
     assert value.item() == 3
+
 
 @utils.ddp_wrapper
 def sum_gpu(rank):
@@ -42,10 +43,10 @@ def test_setup_ddp_selects_backend(monkeypatch, use_cuda):
     monkeypatch.setattr(dist, "init_process_group", initialize)
     monkeypatch.setattr(torch.cuda, "device_count", Mock(return_value=2))
     monkeypatch.setattr(torch.cuda, "set_device", set_device)
-    utils.setup_ddp(1, 2, 12345, use_cuda=use_cuda)
+    utils.setup_ddp(1, 2, 12345, use_cuda=use_cuda, rdv_path=Path("/abs_path/rdv"))
     kwargs = {}
-    if not use_cuda and sys.platform in ("win32", "darwin"):
-        kwargs["init_method"] = "env://?use_libuv=0"
+    if not use_cuda:
+        kwargs["init_method"] = "file:///abs_path/rdv"
     initialize.assert_called_once_with(
         "nccl" if use_cuda else "gloo",
         rank=1,
