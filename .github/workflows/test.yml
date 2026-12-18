@@ -46,14 +46,11 @@ jobs:
       !contains(needs.check-commit.outputs.head-commit-message, '[skip tests]') &&
       !contains(needs.check-commit.outputs.head-commit-message, '[only gpu]')
     runs-on: ${{ matrix.os }}
-    env:
-      TORCH_CPP_LOG_LEVEL: INFO
-      TORCH_DISTRIBUTED_DEBUG: DETAIL
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest]
-        python-version: ['3.11']
+        os: [ubuntu-latest, macos-latest]
+        python-version: ['3.11', '3.12', '3.13', '3.14']
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: snok/install-poetry@v1
@@ -78,4 +75,152 @@ jobs:
           files: ./coverage.xml
           flags: unittests
           name: unittests-${{ matrix.os }}-py${{ matrix.python-version }}
+          fail_ci_if_error: false
+
+  gpu-unit-tests:
+    name: GPU unit tests
+    needs: check-commit
+    if: >
+      github.event.head_commit.author.name != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.action != 'ready_for_review' &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[only doc]') &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[skip tests]') &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[skip gpu]')
+    runs-on:
+      - self-hosted
+      - gpu
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: snok/install-poetry@v1
+        with:
+          version: ${{ env.POETRY_VERSION }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PREFERRED_PYTHON_VERSION }}
+          cache: poetry
+      - name: Run unit tests
+        run: make gpu-unit-tests
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.xml
+          flags: gpu-unittests
+          name: gpu-unittests
+          fail_ci_if_error: false
+
+  cpu-functional-test:
+    name: Functional tests
+    needs: check-commit
+    if: >
+      github.event.head_commit.author.name != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (
+        github.event_name == 'push' ||
+        (
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.draft == false
+        )
+      ) &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[only doc]') &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[skip tests]') &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[skip functional-tests]') &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[only gpu]')
+    runs-on:
+      - self-hosted
+      - functional-tests
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: snok/install-poetry@v1
+        with:
+          version: ${{ env.POETRY_VERSION }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PREFERRED_PYTHON_VERSION }}
+          cache: poetry
+      - name: Run functional tests
+        run: make functional-tests
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.xml
+          flags: functional
+          name: functional
+          fail_ci_if_error: false
+
+  gpu-functional-test:
+    name: GPU functional tests
+    needs: check-commit
+    if: >
+      github.event.head_commit.author.name != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (
+        github.event_name == 'push' ||
+        (
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.draft == false
+        )
+      ) &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[only doc]') &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[skip tests]') &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[skip functional-tests]') &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[skip gpu]')
+    runs-on:
+      - self-hosted
+      - functional-tests
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: snok/install-poetry@v1
+        with:
+          version: ${{ env.POETRY_VERSION }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PREFERRED_PYTHON_VERSION }}
+          cache: poetry
+      - name: Run functional tests
+        run: make gpu-functional-tests
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.xml
+          flags: gpu-functional
+          name: gpu-functional
+          fail_ci_if_error: false
+
+  multi-gpu-unit-tests:
+    name: Multi-GPUs unit tests
+    needs: check-commit
+    if: >
+      github.event.head_commit.author.name != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.action != 'ready_for_review' &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[only doc]') &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[skip tests]') &&
+      !contains(needs.check-commit.outputs.head-commit-message, '[skip gpu]')
+    runs-on:
+      - self-hosted
+      - multi-gpu
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: snok/install-poetry@v1
+        with:
+          version: ${{ env.POETRY_VERSION }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PREFERRED_PYTHON_VERSION }}
+          cache: poetry
+      - name: Cache issue (to solve)
+        run: rm -rf ~/.cache/pypoetry ~/.cache/pip
+      - name: Run unit tests
+        run: make multi-gpu-unit-tests
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.xml
+          flags: multi-gpu-unittests
+          name: multi-gpu-unittests
           fail_ci_if_error: false
