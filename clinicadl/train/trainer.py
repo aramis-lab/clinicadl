@@ -669,7 +669,7 @@ class Trainer:
             The names of the callbacks to use. The callbacks mentioned
             here must be in :py:attr:`callbacks`, so they must have been defined beforehand when
             instantiating the ``Trainer`` or via :py:meth:`add_callbacks`.\n
-            By default, **no callback** will be used, except :py:class:`LoggerCallback` with `LoggerCallback(save_logs=False, debug=False, progress_bar=True)`.
+            By default, **no callback** will be used, except :py:class:`~clinicadl.callbacks.LoggerCallback` with ``LoggerCallback(save_logs=False, debug=False, progress_bar=True)``.
 
         Examples
         --------
@@ -838,7 +838,7 @@ class Trainer:
             The names of the callbacks to use. The callbacks mentioned
             here must be in :py:attr:`callbacks`, so they must have been defined beforehand when
             instantiating the ``Trainer`` or via :py:meth:`add_callbacks`.\n
-            By default, **no callback** will be used, except :py:class:`LoggerCallback` with `LoggerCallback(save_logs=False, debug=False, progress_bar=True)`.
+            By default, **no callback** will be used, except :py:class:`~clinicadl.callbacks.LoggerCallback` with ``LoggerCallback(save_logs=False, debug=False, progress_bar=True)``.
 
         Examples
         --------
