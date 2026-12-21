@@ -14,18 +14,19 @@ if TYPE_CHECKING:
 
 class ProfilerCallback(Callback):
     """
-    Collection of performance metrics using :torch:`PyTorch's Profiler <profiler.html#torch-profiler>`.
+    To collect performance metrics using :torch:`PyTorch's Profiler <profiler.html#torch-profiler>`.
 
-    Profiling is performed only during one epoch. The number of iterations to measure can be defined with ``num_measurements``.
+    Profiling is performed only **during one epoch**. The number of iterations to measure can be set via ``num_measurements``.
     During a training phase, the training and validation steps are measured ``num_measurements`` times separately, which leads
     to two traces.
 
     The profiler can also be used when :py:meth:`Trainer.validate <clinicadl.train.Trainer.validate>` or :py:meth:`Trainer.test <clinicadl.train.Trainer.test>`
     are called.
 
-    The output traces can be found in the :py:class:`~clinicadl.io.maps.Maps`: directory.
+    The output traces can be found in the :py:class:`~clinicadl.io.maps.Maps` directory.
 
-    .. note:: "Difference with :py:class:`~clinicadl.callbacks.MonitorCallback`
+    .. admonition:: Difference with :py:class:`~clinicadl.callbacks.MonitorCallback`
+        :class: note
         Both callbacks can measure performance metrics during training. ``ProfilerCallback`` is probably more accurate and is much more detailed, but there's a bigger overhead. We recommend
         using ``MonitorCallback`` unless you want to debug, in which case ``ProfilerCallback`` is more appropriate.
 
@@ -35,7 +36,7 @@ class ProfilerCallback(Callback):
         Number of iteration steps (i.e. number of batch processing steps) to profile.
 
         .. important::
-            It is recommended that you do not measure too many iterations, otherwise computing speed could be significantly affected.
+            We recommend not measuring too many iterations, otherwise computing speed could be significantly affected.
             A dozen of iterations should be enough to profile your training.
 
     warmup_iterations : int, default=10
@@ -45,9 +46,8 @@ class ProfilerCallback(Callback):
             It is highly recommended to perform warmup, otherwise the first measurements may be misleading.
 
     epoch_idx : Optional[int], default=None
-        When training, which epoch should be measured. ``epoch_idx=None`` is equivalent to ``epoch_idx=1``, so, by default,
-        the second epoch will be measured.\n
-        When called in :py:meth:`Trainer.validate <clinicadl.train.Trainer.validate>` or :py:meth:`Trainer.test <clinicadl.train.Trainer.test>`,
+        The epoch that should be measured when training. By default, the second epoch will be measured, so ``epoch_idx=None`` is equivalent to ``epoch_idx=1``.\n
+        When profiling in :py:meth:`Trainer.validate <clinicadl.train.Trainer.validate>` or :py:meth:`Trainer.test <clinicadl.train.Trainer.test>`,
         this parameter is not considered.
 
         .. important::
