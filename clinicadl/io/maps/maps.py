@@ -265,6 +265,12 @@ class Maps(Directory):
                         If one or several :py:mod:`~clinicadl.callbacks.LRSchedulerCallback` are activated,
                         this is where the history of the learning rates will be saved.
 
+                    .. dropdown:: **profiler** → maps.training.splits[0].logs.profiler
+                        :icon: file-directory
+                        :color: muted
+
+                        Outputs of :py:class:`~clinicadl.callbacks.ProfilerCallback`.
+
                 .. dropdown:: **models**
                     :icon: file-directory
                     :color: muted
@@ -537,6 +543,18 @@ class Maps(Directory):
                                 Details on the :py:class:`computational parameters <clinicadl.train.ComputationalConfig>` used
                                 when testing.
 
+                            .. dropdown:: **logs** → maps.test.groups["X"].results.splits[0].models["epoch-10"].logs
+                                :icon: file-directory
+                                :color: muted
+
+                                Logs saved during the test phase.
+
+                                .. dropdown:: **profiler** → maps.test.groups["X"].results.splits[0].models["epoch-10"].logs.profiler
+                                    :icon: file-directory
+                                    :color: muted
+
+                                    Outputs of :py:class:`~clinicadl.callbacks.ProfilerCallback`.
+
                             .. dropdown:: **metrics**
                                 :icon: file-directory
                                 :color: muted
@@ -577,6 +595,18 @@ class Maps(Directory):
                                 Details on the :py:class:`computational parameters <clinicadl.train.ComputationalConfig>` used
                                 when testing.
 
+                            .. dropdown:: **logs** → maps.test.groups["X"].results.splits[0].models["final"].logs
+                                :icon: file-directory
+                                :color: muted
+
+                                Logs saved during the test phase.
+
+                                .. dropdown:: **profiler** → maps.test.groups["X"].results.splits[0].models["final"].logs.profiler
+                                    :icon: file-directory
+                                    :color: muted
+
+                                    Outputs of :py:class:`~clinicadl.callbacks.ProfilerCallback`.
+
                             .. dropdown:: **metrics**
                                 :icon: file-directory
                                 :color: muted
@@ -615,6 +645,18 @@ class Maps(Directory):
 
                                 Details on the :py:class:`computational parameters <clinicadl.train.ComputationalConfig>` used
                                 when testing.
+
+                            .. dropdown:: **logs** → maps.test.groups["X"].results.splits[0].models["best-mse"].logs
+                                :icon: file-directory
+                                :color: muted
+
+                                Logs saved during the test phase.
+
+                                .. dropdown:: **profiler** → maps.test.groups["X"].results.splits[0].models["best-mse"].logs.profiler
+                                    :icon: file-directory
+                                    :color: muted
+
+                                    Outputs of :py:class:`~clinicadl.callbacks.ProfilerCallback`.
 
                             .. dropdown:: **metrics**
                                 :icon: file-directory

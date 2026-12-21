@@ -7,17 +7,34 @@ from clinicadl.utils.dictionary.suffixes import JSON
 from clinicadl.utils.dictionary.words import (
     COMPUTATIONAL,
     GROUP,
+    LOGS,
     MODELS,
+    PROFILER,
     RESULTS,
 )
 
+from ...base import Directory
 from ..utils import CollectionOfDirs, DataDir, DirType, ModelDir, SplitsDir
 
 
 class InferenceModelDir(ModelDir):
+    def __init__(self, path: Path):
+        super().__init__(path)
+        self._logs = InferenceLogDir(path=self.path / LOGS)
+
     @property
     def computational_json(self) -> Path:
         return (self.path / COMPUTATIONAL).with_suffix(JSON)
+
+    @property
+    def logs(self) -> InferenceLogDir:
+        return self._logs
+
+
+class InferenceLogDir(Directory):
+    @property
+    def profiler(self) -> Path:
+        return self.path / PROFILER
 
 
 class InferenceSplitDir(CollectionOfDirs[DirType, str]):
