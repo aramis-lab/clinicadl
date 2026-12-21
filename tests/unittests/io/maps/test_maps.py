@@ -358,7 +358,7 @@ def test_maps(tmp_path: Path):
     )
     assert maps.test.groups["X"].results.splits[0].models[
         "best-loss"
-    ].logs == (
+    ].logs.path == (
         maps_path
         / "test"
         / "group-X"
@@ -456,9 +456,9 @@ def test_maps(tmp_path: Path):
     )
     assert maps.prediction.groups["X"].results.splits[0].models[
         "best-loss"
-    ].logs == (
+    ].logs.path == (
         maps_path
-        / "test"
+        / "prediction"
         / "group-X"
         / "results"
         / "split-0"
@@ -469,7 +469,7 @@ def test_maps(tmp_path: Path):
         "best-loss"
     ].logs.profiler == (
         maps_path
-        / "test"
+        / "prediction"
         / "group-X"
         / "results"
         / "split-0"
