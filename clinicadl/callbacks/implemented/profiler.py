@@ -4,6 +4,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 import torch.profiler as profiler
+from pydantic import NonNegativeInt
+
+from clinicadl.utils.config import ObjectConfig
+from clinicadl.utils.objects import HasConfig
 
 from ..base import Callback
 
@@ -12,7 +16,20 @@ if TYPE_CHECKING:
     from clinicadl.train import ComputationalConfig, TrainerState
 
 
-class ProfilerCallback(Callback):
+class ProfilerCallbackConfig(ObjectConfig["ProfilerCallback"]):
+    """Config class for ``ProfilerCallback``."""
+
+    num_measurements: NonNegativeInt
+    warmup_iterations: NonNegativeInt
+    epoch_idx: Optional[NonNegativeInt]
+    with_stack: bool
+
+    @classmethod
+    def _get_class(cls):
+        return ProfilerCallback
+
+
+class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
     """
     To collect performance metrics using :torch:`PyTorch's Profiler <profiler.html#torch-profiler>`.
 
@@ -60,6 +77,8 @@ class ProfilerCallback(Callback):
             There may be a small overhead when ``with_stack=True``.
     """
 
+    _config_type = ProfilerCallbackConfig
+
     def __init__(
         self,
         num_measurements: int = 10,
@@ -67,12 +86,15 @@ class ProfilerCallback(Callback):
         epoch_idx: Optional[int] = None,
         with_stack: bool = False,
     ):
-        self.num_measurements = num_measurements
-        self.warmup_iterations = warmup_iterations
-        self.with_stack = with_stack
-        self.epoch_idx = epoch_idx
+        self.config = self._config_type(
+            num_measurements=num_measurements,
+            warmup_iterations=warmup_iterations,
+            with_stack=with_stack,
+            epoch_idx=epoch_idx,
+        )
         self.prof: Optional[profiler.profile] = None
         self.profile = False
+        self._epoch_idx = self.config.epoch_idx
 
     def on_train_start(
         self,
@@ -82,8 +104,8 @@ class ProfilerCallback(Callback):
         computational: ComputationalConfig,
         **kwargs,
     ):
-        if self.epoch_idx is None:
-            self.epoch_idx = 1
+        if self.config.epoch_idx is None:
+            self._epoch_idx = 1
 
         self._init_profiler(
             computational,
@@ -91,7 +113,7 @@ class ProfilerCallback(Callback):
         )
 
     def on_epoch_start(self, *, state: TrainerState, **kwargs):
-        if state.current_epoch == self.epoch_idx:
+        if state.current_epoch == self._epoch_idx:
             self._start()
 
     def on_epoch_end(self, **kwargs):
@@ -169,8 +191,8 @@ class ProfilerCallback(Callback):
             activities=to_monitor,
             schedule=profiler.schedule(
                 wait=1,
-                warmup=self.warmup_iterations,
-                active=self.num_measurements,
+                warmup=self.config.warmup_iterations,
+                active=self.config.num_measurements,
                 repeat=1,
                 skip_first=0,
                 skip_first_wait=0,
@@ -178,7 +200,7 @@ class ProfilerCallback(Callback):
             on_trace_ready=profiler.tensorboard_trace_handler(traces_path),
             profile_memory=True,
             record_shapes=False,
-            with_stack=self.with_stack,
+            with_stack=self.config.with_stack,
             with_flops=False,
             with_modules=False,
         )

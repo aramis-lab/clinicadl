@@ -26,23 +26,6 @@ def maps(trainer_state, tmp_path):
 def computational_config():
     return Mock(gpu=True)
 
-
-@pytest.mark.parametrize("epoch_idx", [9, None])
-def test_epoch_idx(epoch_idx, maps, trainer_state, computational_config):
-    profiler = ProfilerCallback(
-        epoch_idx=epoch_idx,
-    )
-    profiler.prof = Mock()
-
-    assert profiler.epoch_idx == epoch_idx
-
-    profiler.on_train_start(
-        maps=maps, state=trainer_state, computational=computational_config
-    )
-    if epoch_idx is None:
-        assert profiler.epoch_idx == 1
-
-
 @patch("torch.profiler.profile")
 @patch("torch.profiler.schedule")
 @patch("torch.profiler.tensorboard_trace_handler")
@@ -116,6 +99,15 @@ def test_on_epoch(prof, maps, trainer_state, computational_config):
     profiler.on_epoch_start(state=trainer_state)
     assert not profiler.profile
 
+@patch("torch.profiler.profile")
+def test_on_epoch_withou_epoch_idx(maps, trainer_state, computational_config):
+    profiler = ProfilerCallback()
+    profiler.on_train_start(
+        maps=maps, state=trainer_state, computational=computational_config
+    )
+    trainer_state.current_epoch = 1
+    profiler.on_epoch_start(state=trainer_state)
+    assert profiler.profile
 
 def _mock_init_profiler(self, *args, **kwargs):
     self.prof = Mock()
@@ -259,3 +251,11 @@ def test_finish_before_end(computational_config, tmp_path):
     assert profiler.prof.step_num == 5
 
     assert len(list((tmp_path / "profiler").rglob("*"))) == 1
+
+def test_from_to_dict():
+    profiler = ProfilerCallback(num_measurements=7, warmup_iterations=2, epoch_idx=5, with_stack=True)
+    new_profiler = ProfilerCallback.from_dict(profiler.to_dict())
+    assert new_profiler.config.num_measurements == 7
+    assert new_profiler.config.warmup_iterations == 2
+    assert new_profiler.config.epoch_idx == 5
+    assert new_profiler.config.with_stack
