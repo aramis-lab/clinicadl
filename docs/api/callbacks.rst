@@ -17,5 +17,6 @@
     LRSchedulerCallback
     ModelCheckpointCallback
     MonitorCallback
+    ProfilerCallback
     TrainingCheckpointCallback
 

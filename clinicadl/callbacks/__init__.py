@@ -10,5 +10,6 @@ from .implemented import (
     LRSchedulerCallback,
     ModelCheckpointCallback,
     MonitorCallback,
+    ProfilerCallback,
     TrainingCheckpointCallback,
 )
