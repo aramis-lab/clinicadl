@@ -108,7 +108,6 @@ class LoggerCallback(Callback, HasConfig[LoggerCallbackConfig]):
     ) -> None:
         if not maps.architecture_log.is_file():
             maps.save_file(repr(model), maps.architecture_log)
-        self._summary = MapsSummary(maps.summary_log)
 
     def on_exception(
         self,
@@ -145,6 +144,8 @@ class LoggerCallback(Callback, HasConfig[LoggerCallbackConfig]):
         computational: ComputationalConfig,
         **kwargs,
     ) -> None:
+        self._summary = MapsSummary(maps.summary_log)
+
         split_dir = maps.training.splits[split.index]
         self._setup_logging(maps, state, warning_file=split_dir.warning_log)
 
@@ -245,6 +246,8 @@ class LoggerCallback(Callback, HasConfig[LoggerCallbackConfig]):
         group_name: str,
         **kwargs,
     ) -> None:
+        self._summary = MapsSummary(maps.summary_log)
+
         chkpt_split, chkpt_name = maps.training.read_checkpoint_name(model_checkpoint)
         model_dir = (
             maps.test.groups[group_name].results.splits[chkpt_split].models[chkpt_name]
@@ -276,6 +279,8 @@ class LoggerCallback(Callback, HasConfig[LoggerCallbackConfig]):
         group_name: str,
         **kwargs,
     ) -> None:
+        self._summary = MapsSummary(maps.summary_log)
+
         chkpt_split, chkpt_name = maps.training.read_checkpoint_name(model_checkpoint)
         model_dir = (
             maps.prediction.groups[group_name]
