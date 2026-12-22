@@ -132,7 +132,7 @@ def test_on_test(mock, maps, trainer_state, computational_config, tmp_path):
         computational=computational_config,
     )
     mock.assert_called_once_with(
-        profiler, computational_config, traces_path=tmp_path / "profiler_test"
+        profiler, computational_config, traces_path=tmp_path / "profiler_test" / "test"
     )
 
     assert profiler.profile
@@ -156,7 +156,7 @@ def test_on_validate(mock, maps, trainer_state, computational_config, tmp_path):
         computational=computational_config,
     )
     mock.assert_called_once_with(
-        profiler, computational_config, traces_path=tmp_path / "profiler"
+        profiler, computational_config, traces_path=tmp_path / "profiler" / "validation"
     )
 
     assert profiler.profile

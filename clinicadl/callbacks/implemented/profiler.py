@@ -150,7 +150,8 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
     ):
         self._init_profiler(
             computational,
-            traces_path=maps.training.splits[state.split_idx].logs.profiler,
+            traces_path=maps.training.splits[state.split_idx].logs.profiler
+            / "validation",
         )
         self._start()
 
@@ -173,7 +174,8 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
             traces_path=maps.test.groups[group_name]
             .results.splits[split_idx]
             .models[chkpt]
-            .logs.profiler,
+            .logs.profiler
+            / "test",
         )
 
         self._start()
