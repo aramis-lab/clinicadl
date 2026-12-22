@@ -45,8 +45,19 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
 
     .. admonition:: Difference with :py:class:`~clinicadl.callbacks.MonitorCallback`
         :class: note
+
         Both callbacks can measure performance metrics during training. ``ProfilerCallback`` is probably more accurate and is much more detailed, but there's a bigger overhead. We recommend
         using ``MonitorCallback`` unless you want to debug, in which case ``ProfilerCallback`` is more appropriate.
+
+    .. admonition:: How to read the outputs of `ProfilerCallback`
+        :class: note
+
+        1. Install ClinicaDL with ``pip install "clinicadl[tensorboard]"`` (or ``poetry install --extras tensorboard``) to install `TensorBoard <https://www.tensorflow.org/tensorboard?hl=fr>`_
+           for PyTorch as well.
+
+        2. Run ``tensorboard --logdir <profiler-dir>`` where ``<profiler-dir>`` is the directory with the traces (``.../logs/profiler``).
+
+        3. Open the URL return by TensorBoard (``http://localhost:...``).
 
     Parameters
     ----------
