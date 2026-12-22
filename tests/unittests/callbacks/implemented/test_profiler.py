@@ -225,16 +225,17 @@ def test_functional_training(maps, trainer_state, computational_config, tmp_path
         maps=maps, state=trainer_state, computational=computational_config
     )
 
-    trainer_state.current_epoch = 2
-    profiler.on_epoch_start(state=trainer_state)
-    for _ in range(10):
-        profiler.on_batch_end()
+    for k in [2, 3]:
+        trainer_state.current_epoch = k
+        profiler.on_epoch_start(state=trainer_state)
+        for _ in range(10):
+            profiler.on_batch_end()
 
-    profiler.on_validation_start(maps=maps, state=trainer_state)
-    for _ in range(3):
-        profiler.on_batch_end()
+        profiler.on_validation_start(maps=maps, state=trainer_state)
+        for _ in range(3):
+            profiler.on_batch_end()
 
-    profiler.on_epoch_end()
+        profiler.on_epoch_end()
 
     assert len(list((tmp_path / "profiler").rglob("*"))) == 2
 

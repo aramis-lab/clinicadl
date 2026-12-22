@@ -179,7 +179,8 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
         self._stop()
 
     def on_batch_end(self, **kwargs):
-        self.prof.step()
+        if self.profile:
+            self.prof.step()
 
     def _init_profiler(
         self, computational: ComputationalConfig, traces_path: Path
