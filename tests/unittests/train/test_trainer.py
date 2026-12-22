@@ -1097,7 +1097,9 @@ class TestValidation:
             split_idx=0,
             metrics=["loss"],
         )
-        assert len(trainer._validate.call_args.kwargs["callbacks_handler"].callbacks) == 4      # default callbacks
+        assert (
+            len(trainer._validate.call_args.kwargs["callbacks_handler"].callbacks) == 4
+        )  # default callbacks
 
     def test__validate(self, custom_metric, trainer: Trainer, callbacks_handler):
         trainer._maps = Maps(MAPS_PATH)
@@ -1270,7 +1272,9 @@ class TestTest:
             model_checkpoint="x",
             group_name="y",
         )
-        assert len(trainer._test.call_args.kwargs["callbacks_handler"].callbacks) == 4      # default callbacks
+        assert (
+            len(trainer._test.call_args.kwargs["callbacks_handler"].callbacks) == 4
+        )  # default callbacks
 
     def test__test(self, custom_metric, trainer: Trainer, callbacks_handler):
         trainer._maps = Maps(MAPS_PATH)

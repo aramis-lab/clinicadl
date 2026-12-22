@@ -356,16 +356,8 @@ def test_maps(tmp_path: Path):
         / "best-loss"
         / "computational.json"
     )
-    assert maps.test.groups["X"].results.splits[0].models[
-        "best-loss"
-    ].logs.path == (
-        maps_path
-        / "test"
-        / "group-X"
-        / "results"
-        / "split-0"
-        / "best-loss"
-        / "logs"
+    assert maps.test.groups["X"].results.splits[0].models["best-loss"].logs.path == (
+        maps_path / "test" / "group-X" / "results" / "split-0" / "best-loss" / "logs"
     )
     assert maps.test.groups["X"].results.splits[0].models[
         "best-loss"
