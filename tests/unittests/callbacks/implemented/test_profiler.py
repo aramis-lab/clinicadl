@@ -1,3 +1,4 @@
+from copy import deepcopy
 from unittest.mock import MagicMock, Mock, patch
 
 import pytest
@@ -261,3 +262,12 @@ def test_from_to_dict():
     assert new_profiler.config.warmup_iterations == 2
     assert new_profiler.config.epoch_idx == 5
     assert new_profiler.config.with_stack
+
+
+def test_deepcopy(computational_config, tmp_path):
+    profiler = ProfilerCallback(num_measurements=42)
+    profiler._init_profiler(computational_config, traces_path=tmp_path / "profiler")
+    profiler._start()
+    profiler.on_batch_end()
+    copy_ = deepcopy(profiler)
+    assert copy_.config.num_measurements == 42

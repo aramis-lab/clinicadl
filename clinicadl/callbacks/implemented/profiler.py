@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
@@ -216,3 +217,18 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
         if self.profile:
             self.prof.stop()
             self.profile = False
+
+    def __deepcopy__(self, memo):
+        """
+        Override the default deepcopy because profiler results cannot be deepcopied.
+        """
+        cls = self.__class__
+        new_obj = cls.__new__(cls)
+
+        memo[id(self)] = new_obj
+
+        for key, value in self.__dict__.items():
+            if key != "prof":
+                setattr(new_obj, key, copy.deepcopy(value, memo))
+
+        return new_obj
