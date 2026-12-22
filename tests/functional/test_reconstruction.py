@@ -18,7 +18,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from clinicadl.callbacks import MonitorCallback, TrainingCheckpointCallback
+from clinicadl.callbacks import (
+    MonitorCallback,
+    ProfilerCallback,
+    TrainingCheckpointCallback,
+)
 from clinicadl.data.datasets import BidsDataset
 from clinicadl.infer import PatchesToImageInferer
 from clinicadl.io.bids import BidsFileType
@@ -89,6 +93,7 @@ def _setup(
         callbacks=[
             MonitorCallback(enabled=False),
             TrainingCheckpointCallback(enabled=False),
+            ProfilerCallback(num_measurements=3, warmup_iterations=1),
         ],
         overwrite=True,
     )

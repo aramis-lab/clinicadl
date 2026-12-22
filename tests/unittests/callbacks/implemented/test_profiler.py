@@ -171,17 +171,14 @@ def test_on_validation(mock, maps, trainer_state, computational_config):
     profiler = ProfilerCallback()
     profiler.prof = Mock()
     profiler.profile = False
+    profiler._computational = computational_config
 
-    profiler.on_validation_start(
-        maps=maps, state=trainer_state, computational=computational_config
-    )
+    profiler.on_validation_start(maps=maps, state=trainer_state)
     mock.assert_not_called()
     assert not profiler.profile
 
     profiler.profile = True
-    profiler.on_validation_start(
-        maps=maps, state=trainer_state, computational=computational_config
-    )
+    profiler.on_validation_start(maps=maps, state=trainer_state)
     profiler.prof.stop.assert_called_once()
     mock.assert_called_once()
     assert profiler.profile
@@ -233,9 +230,7 @@ def test_functional_training(maps, trainer_state, computational_config, tmp_path
     for _ in range(10):
         profiler.on_batch_end()
 
-    profiler.on_validation_start(
-        maps=maps, state=trainer_state, computational=computational_config
-    )
+    profiler.on_validation_start(maps=maps, state=trainer_state)
     for _ in range(3):
         profiler.on_batch_end()
 

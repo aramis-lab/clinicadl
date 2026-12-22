@@ -95,6 +95,7 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
         self.prof: Optional[profiler.profile] = None
         self.profile = False
         self._epoch_idx = self.config.epoch_idx
+        self._computational: Optional[ComputationalConfig] = None
 
     def on_train_start(
         self,
@@ -112,6 +113,8 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
             traces_path=maps.training.splits[state.split_idx].logs.profiler,
         )
 
+        self._computational = computational
+
     def on_epoch_start(self, *, state: TrainerState, **kwargs):
         if state.current_epoch == self._epoch_idx:
             self._start()
@@ -124,13 +127,12 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
         *,
         maps: Maps,
         state: TrainerState,
-        computational: ComputationalConfig,
         **kwargs,
     ):
         if self.profile:
             self._stop()
             self._init_profiler(
-                computational,
+                self._computational,
                 traces_path=maps.training.splits[state.split_idx].logs.profiler,
             )
             self._start()
