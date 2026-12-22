@@ -79,24 +79,24 @@ def test_on_train_start(mock, maps, trainer_state, computational_config, tmp_pat
 
 @patch("torch.profiler.profile")
 def test_on_epoch(prof, maps, trainer_state, computational_config):
-    profiler = ProfilerCallback(epoch_idx=2)
+    profiler = ProfilerCallback(epoch_idx=3)
     profiler.on_train_start(
         maps=maps, state=trainer_state, computational=computational_config
     )
 
-    trainer_state.current_epoch = 1
+    trainer_state.current_epoch = 2
     profiler.on_epoch_start(state=trainer_state)
     assert not profiler.profile
     prof.return_value.start.assert_not_called()
 
-    trainer_state.current_epoch = 2
+    trainer_state.current_epoch = 3
     profiler.on_epoch_start(state=trainer_state)
     assert profiler.profile
     prof.return_value.start.assert_called_once()
     profiler.on_epoch_end()
     prof.return_value.stop.assert_called_once()
 
-    trainer_state.current_epoch = 3
+    trainer_state.current_epoch = 4
     profiler.on_epoch_start(state=trainer_state)
     assert not profiler.profile
 
@@ -107,7 +107,7 @@ def test_on_epoch_withou_epoch_idx(maps, trainer_state, computational_config):
     profiler.on_train_start(
         maps=maps, state=trainer_state, computational=computational_config
     )
-    trainer_state.current_epoch = 1
+    trainer_state.current_epoch = 2
     profiler.on_epoch_start(state=trainer_state)
     assert profiler.profile
 

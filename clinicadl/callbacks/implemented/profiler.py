@@ -63,7 +63,7 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
             It is highly recommended to perform warmup, otherwise the first measurements may be misleading.
 
     epoch_idx : Optional[int], default=None
-        The epoch that should be measured when training. By default, the second epoch will be measured, so ``epoch_idx=None`` is equivalent to ``epoch_idx=1``.\n
+        The epoch that should be measured when training. By default, the second epoch will be measured, so ``epoch_idx=None`` is equivalent to ``epoch_idx=2``.\n
         When profiling in :py:meth:`Trainer.validate <clinicadl.train.Trainer.validate>` or :py:meth:`Trainer.test <clinicadl.train.Trainer.test>`,
         this parameter is not considered.
 
@@ -106,7 +106,7 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
         **kwargs,
     ):
         if self.config.epoch_idx is None:
-            self._epoch_idx = 1
+            self._epoch_idx = 2
 
         self._init_profiler(
             computational,
