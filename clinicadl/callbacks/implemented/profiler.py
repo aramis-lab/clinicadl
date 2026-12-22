@@ -111,7 +111,8 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
 
         self._init_profiler(
             computational,
-            traces_path=maps.training.splits[state.split_idx].logs.profiler,
+            traces_path=maps.training.splits[state.split_idx].logs.profiler
+            / "training",
         )
 
         self._computational = computational
@@ -134,7 +135,8 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
             self._stop()
             self._init_profiler(
                 self._computational,
-                traces_path=maps.training.splits[state.split_idx].logs.profiler,
+                traces_path=maps.training.splits[state.split_idx].logs.profiler
+                / "validation",
             )
             self._start()
 

@@ -74,7 +74,7 @@ def test_on_train_start(mock, maps, trainer_state, computational_config, tmp_pat
         maps=maps, state=trainer_state, computational=computational_config
     )
     mock.assert_called_once_with(
-        computational_config, traces_path=tmp_path / "profiler"
+        computational_config, traces_path=tmp_path / "profiler" / "training"
     )
 
 
@@ -238,7 +238,8 @@ def test_functional_training(maps, trainer_state, computational_config, tmp_path
 
         profiler.on_epoch_end()
 
-    assert len(list((tmp_path / "profiler").rglob("*"))) == 2
+    assert len(list((tmp_path / "profiler" / "training").rglob("*"))) == 1
+    assert len(list((tmp_path / "profiler" / "validation").rglob("*"))) == 1
 
 
 def test_finish_before_end(computational_config, tmp_path):
