@@ -55,6 +55,7 @@ scikit-image = [
     { version = ">=0.25,<0.26", python = "<3.12" },
     { version = ">=0.26", python = ">=3.12" },
 ]
+torch-tb-profiler = "^0.4.3"
 
 [tool.poetry.extras]
 tutorials = ["matplotlib", "ipykernel", "notebook"]
