@@ -78,6 +78,17 @@ def test_on_train_start(mock, maps, trainer_state, computational_config, tmp_pat
     )
 
 
+@patch("clinicadl.callbacks.ProfilerCallback.on_train_start")
+def test_on_resume(mock, maps, trainer_state, computational_config, tmp_path):
+    profiler = ProfilerCallback()
+    profiler.on_resume(
+        maps=maps, state=trainer_state, computational=computational_config
+    )
+    mock.assert_called_once_with(
+        maps=maps, state=trainer_state, computational=computational_config
+    )
+
+
 @patch("torch.profiler.profile")
 def test_on_epoch(prof, maps, trainer_state, computational_config):
     profiler = ProfilerCallback(epoch_idx=3)

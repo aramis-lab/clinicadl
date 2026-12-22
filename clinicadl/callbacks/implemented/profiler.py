@@ -128,6 +128,16 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
 
         self._computational = computational
 
+    def on_resume(
+        self,
+        *,
+        maps: Maps,
+        state: TrainerState,
+        computational: ComputationalConfig,
+        **kwargs,
+    ):
+        return self.on_train_start(maps=maps, state=state, computational=computational)
+
     def on_epoch_start(self, *, state: TrainerState, **kwargs):
         if state.current_epoch == self._epoch_idx:
             self._start()
