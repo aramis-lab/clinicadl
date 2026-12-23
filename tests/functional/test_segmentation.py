@@ -89,16 +89,17 @@ def _buid_model() -> Model:
 
 
 def _build_callbacks(gpu: bool) -> list[Callback]:
-    callbacks = [
-        ModelCheckpointCallback(epochs=[4, 8], save_last=True),
-        ValidationTimeSleep(),
-    ]
+    callbacks = {
+        "chkpt": ModelCheckpointCallback(epochs=[4, 8], save_last=True),
+        "val_time_sleep": ValidationTimeSleep(),
+        "profiler": ProfilerCallback(num_measurements=1, warmup_iterations=0),
+    }
     if gpu:
-        callbacks.append(
-            TestDeviceCallback(
-                model_on_gpu=True, post_processing_on_gpu=False, metrics_on_gpu=False
-            )
+        callbacks["test_device"] = TestDeviceCallback(
+            model_on_gpu=True, post_processing_on_gpu=False, metrics_on_gpu=False
         )
+    else:
+        callbacks["test_device"] = Callback()
 
     return callbacks
 
@@ -180,7 +181,7 @@ def _train(
                 seed=0,
                 deterministic=True,
             ),
-            callbacks=["chkpt", "val_time_sleep"],
+            callbacks=["chkpt", "val_time_sleep", "test_device"],
         )
 
 
@@ -202,6 +203,7 @@ def _validate(maps_path: Path, gpu: bool) -> None:
     trainer.validate(
         split_idx=0,
         metrics=["hd"],
+        callbacks=["test_device"],
     )
 
 
@@ -222,6 +224,7 @@ def _test(
             seed=0,
             deterministic=True,
         ),
+        callbacks=["test_device"],
     )
     time.sleep(1)
     trainer.test(

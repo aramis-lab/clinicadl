@@ -86,6 +86,7 @@ def _test_resume(
             "callbacks.json",
             "training/split-0/summary.log",
             "training/split-0/logs/computational.tsv",
+            "training/split-0/logs/profiler",
         ],
     )
 
