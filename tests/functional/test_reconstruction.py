@@ -150,7 +150,7 @@ def _test_trainer(
         ref,
         except_=[
             "training/data",
-            "training/split-0/logs/profiler",
+            "training/split-*/logs/profiler",
         ],
     )
 
