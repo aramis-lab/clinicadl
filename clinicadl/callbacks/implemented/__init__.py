@@ -6,5 +6,6 @@ from .lr_scheduler import LRSchedulerCallback
 from .metrics_saver import MetricsSaverCallback
 from .model_checkpoint import ModelCheckpointCallback
 from .monitor import MonitorCallback
+from .profiler import ProfilerCallback
 from .training_checkpoint import TrainingCheckpointCallback
 from .training_loss import TrainingLossCallback

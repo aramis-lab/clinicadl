@@ -103,6 +103,9 @@ def test_maps(tmp_path: Path):
     assert maps.training.splits[0].logs.learning_rates == (
         maps_path / "training" / "split-0" / "logs" / "learning_rates"
     )
+    assert maps.training.splits[0].logs.profiler == (
+        maps_path / "training" / "split-0" / "logs" / "profiler"
+    )
 
     # training - splits - tmp
     maps.training.splits[0].tmp.create_epoch(0)
@@ -353,6 +356,21 @@ def test_maps(tmp_path: Path):
         / "best-loss"
         / "computational.json"
     )
+    assert maps.test.groups["X"].results.splits[0].models["best-loss"].logs.path == (
+        maps_path / "test" / "group-X" / "results" / "split-0" / "best-loss" / "logs"
+    )
+    assert maps.test.groups["X"].results.splits[0].models[
+        "best-loss"
+    ].logs.profiler == (
+        maps_path
+        / "test"
+        / "group-X"
+        / "results"
+        / "split-0"
+        / "best-loss"
+        / "logs"
+        / "profiler"
+    )
 
     # test - group - splits - model - metrics
     assert maps.test.groups["X"].results.splits[0].models[
@@ -427,6 +445,29 @@ def test_maps(tmp_path: Path):
         / "split-0"
         / "best-loss"
         / "computational.json"
+    )
+    assert maps.prediction.groups["X"].results.splits[0].models[
+        "best-loss"
+    ].logs.path == (
+        maps_path
+        / "prediction"
+        / "group-X"
+        / "results"
+        / "split-0"
+        / "best-loss"
+        / "logs"
+    )
+    assert maps.prediction.groups["X"].results.splits[0].models[
+        "best-loss"
+    ].logs.profiler == (
+        maps_path
+        / "prediction"
+        / "group-X"
+        / "results"
+        / "split-0"
+        / "best-loss"
+        / "logs"
+        / "profiler"
     )
 
     # prediction - group - splits - model - output_tsv

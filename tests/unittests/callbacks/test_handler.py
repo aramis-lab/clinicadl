@@ -433,3 +433,12 @@ def test_serialize_deserialize(tmp_path: Path):
     assert cb_handler.callbacks[2].config.stoppers[0].metric == "loss"
     assert len(config["callbacks"]) == 2
     assert list(cb_handler.user_callbacks.keys()) == ["es", "logger"]
+
+
+def test_with_minimal_callbacks():
+    cb_handler = CallbacksHandler.with_minimal_callbacks()
+    assert len(list((cb_handler.user_callbacks))) == 3
+    assert not cb_handler.callbacks[0].config.debug
+    assert not cb_handler.callbacks[0].config.save_logs
+    assert not cb_handler.callbacks[1].config.enabled
+    assert not cb_handler.callbacks[3].config.enabled

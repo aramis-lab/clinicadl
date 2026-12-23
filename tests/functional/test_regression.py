@@ -8,6 +8,7 @@ A hybrid task with both regression and classification, trained on a single split
 - lr scheduling on both optimizers;
 - postprocessing (on GPU);
 - metrics (on GPU);
+- profiling;
 - monitor and checkpoint callbacks disabled.
 
 The data location (i.e. the device) across the workflow is tested.
@@ -31,6 +32,7 @@ from clinicadl.callbacks import (
     Callback,
     LRSchedulerCallback,
     ModelCheckpointCallback,
+    ProfilerCallback,
     TrainingCheckpointCallback,
 )
 from clinicadl.data.dataloader import MergeBatchesCollate
@@ -50,7 +52,6 @@ from clinicadl.train import ComputationalConfig, Trainer
 from clinicadl.transforms import TransformsHandler
 from clinicadl.transforms.config import (
     FormatConfig,
-    MergeFieldsConfig,
     ZNormalizationConfig,
 )
 
@@ -202,6 +203,7 @@ def build_callbacks() -> list[Callback]:
             optimizer_name="optimizer_head",
         ),
         ModelCheckpointCallback(metric="bce"),
+        ProfilerCallback(warmup_iterations=1, num_measurements=2, epoch_idx=7),
     ]
 
 

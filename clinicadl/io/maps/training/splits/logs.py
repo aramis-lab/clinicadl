@@ -7,6 +7,7 @@ from clinicadl.utils.dictionary.words import (
     COMPUTATIONAL,
     LEARNING_RATES,
     LOSS,
+    PROFILER,
     TRAINING,
 )
 
@@ -25,3 +26,7 @@ class TrainingLogsDir(Directory):
     @property
     def learning_rates(self) -> Path:
         return self.path / LEARNING_RATES
+
+    @property
+    def profiler(self) -> Path:
+        return self.path / PROFILER

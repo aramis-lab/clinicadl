@@ -16,6 +16,7 @@ class ImplementedCallback(str, Enum):
     MODEL_CHKPT = "ModelCheckpointCallback"
     MONITOR = "MonitorCallback"
     TRAIN_CHKPT = "TrainingCheckpointCallback"
+    PROFILER = "ProfilerCallback"
 
 
 @factory_from_dict(

@@ -206,6 +206,22 @@ class CallbacksHandler(HasConfig[CallbacksHandlerConfig]):
         """
         return self._all
 
+    @classmethod
+    def with_minimal_callbacks(cls) -> Self:
+        """
+        Returns a ``CallbacksHandler`` instance with minimal callback setup.
+
+        Returns
+        -------
+        Self
+            A :py:class:`CallbacksHandler`.
+        """
+        return cls(
+            monitor=MonitorCallback(enabled=False),
+            training_chkpt=TrainingCheckpointCallback(enabled=False),
+            logger=LoggerCallback(save_logs=False, debug=False, progress_bar=True),
+        )
+
     @deprecated_arg(
         arg_name="callbacks",
         message="callbacks argument is deprecated since version 2.1.0 and will be removed in version 3.0.0. Prefer using keyword arguments to add callbacks (e.g. add_callbacks(logger=LoggerCallback(...), monitoring=MonitorCallback(...)))",

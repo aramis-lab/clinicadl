@@ -76,7 +76,7 @@ def _test_resume(
     compare_maps_dir(
         maps_path,
         ref_resumed,
-        except_=["callbacks.json"],
+        except_=["callbacks.json", "training/split-0/logs/profiler"],
     )
     compare_maps_dir(
         maps_path,
@@ -86,6 +86,7 @@ def _test_resume(
             "callbacks.json",
             "training/split-0/summary.log",
             "training/split-0/logs/computational.tsv",
+            "training/split-0/logs/profiler",
         ],
     )
 

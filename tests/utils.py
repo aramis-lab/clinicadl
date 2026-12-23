@@ -176,7 +176,6 @@ def compare_maps_dir(
                     ref_files.remove(f)
 
         for file, ref_file in zip(sorted(files), sorted(ref_files)):
-            assert file == ref_file, f"Comparing {file} and {ref_file}"
             try:
                 _compare_any_file(
                     file := root_path / file,

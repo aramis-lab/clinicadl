@@ -1089,6 +1089,18 @@ class TestValidation:
         assert torch.initial_seed() != 7
         assert not os.environ.get("CLINICADL_DETERMINISTIC")
 
+        # no callbacks
+        trainer._callbacks = MagicMock()
+        trainer.callbacks.callbacks.__len__.return_value = 5
+        trainer._validate.side_effect = Mock()
+        trainer.validate(
+            split_idx=0,
+            metrics=["loss"],
+        )
+        assert (
+            len(trainer._validate.call_args.kwargs["callbacks_handler"].callbacks) == 4
+        )  # default callbacks
+
     def test__validate(self, custom_metric, trainer: Trainer, callbacks_handler):
         trainer._maps = Maps(MAPS_PATH)
         trainer.maps.read()
@@ -1251,6 +1263,18 @@ class TestTest:
         warnings.simplefilter.assert_called_once()
         assert torch.initial_seed() != 7
         assert not os.environ.get("CLINICADL_DETERMINISTIC")
+
+        # no callbacks
+        trainer._callbacks = MagicMock()
+        trainer.callbacks.callbacks.__len__.return_value = 5
+        trainer._test.side_effect = Mock()
+        trainer.test(
+            model_checkpoint="x",
+            group_name="y",
+        )
+        assert (
+            len(trainer._test.call_args.kwargs["callbacks_handler"].callbacks) == 4
+        )  # default callbacks
 
     def test__test(self, custom_metric, trainer: Trainer, callbacks_handler):
         trainer._maps = Maps(MAPS_PATH)

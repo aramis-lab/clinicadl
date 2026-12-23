@@ -669,7 +669,7 @@ class Trainer:
             The names of the callbacks to use. The callbacks mentioned
             here must be in :py:attr:`callbacks`, so they must have been defined beforehand when
             instantiating the ``Trainer`` or via :py:meth:`add_callbacks`.\n
-            By default, all the defined callbacks will be used.
+            By default, **no callback** will be used, except :py:class:`~clinicadl.callbacks.LoggerCallback` with ``LoggerCallback(save_logs=False, debug=False, progress_bar=True)``.
 
         Examples
         --------
@@ -720,7 +720,7 @@ class Trainer:
         callbacks_handler = (
             self.callbacks.subset(callbacks)
             if callbacks is not None
-            else self.callbacks
+            else CallbacksHandler.with_minimal_callbacks()
         )
 
         with self._seed_context(
@@ -838,7 +838,7 @@ class Trainer:
             The names of the callbacks to use. The callbacks mentioned
             here must be in :py:attr:`callbacks`, so they must have been defined beforehand when
             instantiating the ``Trainer`` or via :py:meth:`add_callbacks`.\n
-            By default, all the defined callbacks will be used.
+            By default, **no callback** will be used, except :py:class:`~clinicadl.callbacks.LoggerCallback` with ``LoggerCallback(save_logs=False, debug=False, progress_bar=True)``.
 
         Examples
         --------
@@ -884,7 +884,7 @@ class Trainer:
         callbacks_handler = (
             self.callbacks.subset(callbacks)
             if callbacks is not None
-            else self.callbacks
+            else CallbacksHandler.with_minimal_callbacks()
         )
         with self._seed_context(
             computational.seed, computational.deterministic

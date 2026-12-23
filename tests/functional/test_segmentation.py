@@ -8,6 +8,7 @@ A segmentation on 2D slices trained on 2 splits (KFold splitting) with:
 - metrics with another key than the default 'output';
 - gradient norm clipping;
 - validation on new metrics (with multiple checkpoints);
+- profiling on validate and test;
 - test (two times on the same group).
 
 The data location (i.e. the device) across the workflow is tested.
@@ -24,7 +25,7 @@ from typing import TYPE_CHECKING
 import pytest
 from monai.losses import DiceLoss
 
-from clinicadl.callbacks import Callback, ModelCheckpointCallback
+from clinicadl.callbacks import Callback, ModelCheckpointCallback, ProfilerCallback
 from clinicadl.data.dataloader import DataLoader
 from clinicadl.data.datasets import TensorDataset
 from clinicadl.infer import SlicesToImageInferer
@@ -89,16 +90,17 @@ def _buid_model() -> Model:
 
 
 def _build_callbacks(gpu: bool) -> list[Callback]:
-    callbacks = [
-        ModelCheckpointCallback(epochs=[4, 8], save_last=True),
-        ValidationTimeSleep(),
-    ]
+    callbacks = {
+        "chkpt": ModelCheckpointCallback(epochs=[4, 8], save_last=True),
+        "val_time_sleep": ValidationTimeSleep(),
+        "profiler": ProfilerCallback(num_measurements=1, warmup_iterations=0),
+    }
     if gpu:
-        callbacks.append(
-            TestDeviceCallback(
-                model_on_gpu=True, post_processing_on_gpu=False, metrics_on_gpu=False
-            )
+        callbacks["test_device"] = TestDeviceCallback(
+            model_on_gpu=True, post_processing_on_gpu=False, metrics_on_gpu=False
         )
+    else:
+        callbacks["test_device"] = Callback()
 
     return callbacks
 
@@ -180,6 +182,7 @@ def _train(
                 seed=0,
                 deterministic=True,
             ),
+            callbacks=["chkpt", "test_device"],
         )
 
 
@@ -201,6 +204,7 @@ def _validate(maps_path: Path, gpu: bool) -> None:
     trainer.validate(
         split_idx=0,
         metrics=["hd"],
+        callbacks=["test_device", "profiler", "val_time_sleep"],
     )
 
 
@@ -231,6 +235,7 @@ def _test(
             seed=0,
             deterministic=True,
         ),
+        callbacks=["profiler", "test_device"],
     )
 
 
@@ -251,7 +256,15 @@ def _test_trainer(
     _validate(maps_path, gpu=gpu)
     _test(maps_path, split_dir, eval_dataset, trainer, gpu=gpu)
 
-    compare_maps_dir(maps_path, ref, except_=["callbacks.json"])
+    compare_maps_dir(
+        maps_path,
+        ref,
+        except_=[
+            "callbacks.json",
+            "training/split-0/logs/profiler",
+            "test/group-oasis/results/split-0/epoch-4/logs/profiler/test",
+        ],
+    )
 
 
 def test_train(tmp_path, ref_data, bids_dir, split_dir, kfold_dir):
