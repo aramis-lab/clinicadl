@@ -182,7 +182,7 @@ def _train(
                 seed=0,
                 deterministic=True,
             ),
-            callbacks=["chkpt", "val_time_sleep", "test_device"],
+            callbacks=["chkpt", "test_device"],
         )
 
 
@@ -204,7 +204,7 @@ def _validate(maps_path: Path, gpu: bool) -> None:
     trainer.validate(
         split_idx=0,
         metrics=["hd"],
-        callbacks=["test_device", "profiler"],
+        callbacks=["test_device", "profiler", "val_time_sleep"],
     )
 
 
