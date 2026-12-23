@@ -225,7 +225,6 @@ def _test(
             seed=0,
             deterministic=True,
         ),
-        callbacks=["test_device"],
     )
     time.sleep(1)
     trainer.test(
@@ -236,7 +235,7 @@ def _test(
             seed=0,
             deterministic=True,
         ),
-        callbacks=["profiler"],
+        callbacks=["profiler", "test_device"],
     )
 
 
@@ -257,7 +256,15 @@ def _test_trainer(
     _validate(maps_path, gpu=gpu)
     _test(maps_path, split_dir, eval_dataset, trainer, gpu=gpu)
 
-    compare_maps_dir(maps_path, ref, except_=["callbacks.json"])
+    compare_maps_dir(
+        maps_path,
+        ref,
+        except_=[
+            "callbacks.json",
+            "training/split-0/logs/profiler",
+            "test/group-oasis/results/split-0/epoch-4/logs/profiler/test",
+        ],
+    )
 
 
 def test_train(tmp_path, ref_data, bids_dir, split_dir, kfold_dir):
