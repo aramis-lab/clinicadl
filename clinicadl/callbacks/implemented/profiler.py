@@ -59,6 +59,9 @@ class ProfilerCallback(Callback, HasConfig[ProfilerCallbackConfig]):
 
         3. Open the URL return by TensorBoard (``http://localhost:...``).
 
+        The names of the trace files should look like ``<hostname>_<process_id>.<timestamp>.pt.trace.json``, with ``<timestamp>`` in :wikipedia:`Unix time <Unix_time>`. To convert ``<timestamp>`` to
+        common time, you can use `this tool <https://www.epochconvert.com/en/>`_.
+
     Parameters
     ----------
     num_measurements : int, default=50
