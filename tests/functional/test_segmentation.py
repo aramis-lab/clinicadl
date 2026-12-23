@@ -8,6 +8,7 @@ A segmentation on 2D slices trained on 2 splits (KFold splitting) with:
 - metrics with another key than the default 'output';
 - gradient norm clipping;
 - validation on new metrics (with multiple checkpoints);
+- profiling on validate and test;
 - test (two times on the same group).
 
 The data location (i.e. the device) across the workflow is tested.
@@ -203,7 +204,7 @@ def _validate(maps_path: Path, gpu: bool) -> None:
     trainer.validate(
         split_idx=0,
         metrics=["hd"],
-        callbacks=["test_device"],
+        callbacks=["test_device", "profiler"],
     )
 
 

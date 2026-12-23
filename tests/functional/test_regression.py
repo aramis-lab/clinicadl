@@ -8,6 +8,7 @@ A hybrid task with both regression and classification, trained on a single split
 - lr scheduling on both optimizers;
 - postprocessing (on GPU);
 - metrics (on GPU);
+- profiling;
 - monitor and checkpoint callbacks disabled.
 
 The data location (i.e. the device) across the workflow is tested.
@@ -51,7 +52,6 @@ from clinicadl.train import ComputationalConfig, Trainer
 from clinicadl.transforms import TransformsHandler
 from clinicadl.transforms.config import (
     FormatConfig,
-    MergeFieldsConfig,
     ZNormalizationConfig,
 )
 

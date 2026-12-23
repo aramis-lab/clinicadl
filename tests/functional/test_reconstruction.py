@@ -5,6 +5,7 @@ A reconstruction task on 3D patches trained on 2 splits (KFold splitting) with:
 - patches to image inferer with postprocessing (on GPU);
 - gradient norm clipping;
 - metrics (on CPU);
+- profiling;
 - monitor and checkpoint callbacks disabled.
 
 Between the two splits, the Trainer is recreated.
@@ -149,6 +150,7 @@ def _test_trainer(
         ref,
         except_=[
             "training/data",
+            "training/split-0/logs/profiler",
         ],
     )
 
