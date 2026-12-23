@@ -31,6 +31,7 @@ from clinicadl.callbacks import (
     Callback,
     LRSchedulerCallback,
     ModelCheckpointCallback,
+    ProfilerCallback,
     TrainingCheckpointCallback,
 )
 from clinicadl.data.dataloader import MergeBatchesCollate
@@ -202,6 +203,7 @@ def build_callbacks() -> list[Callback]:
             optimizer_name="optimizer_head",
         ),
         ModelCheckpointCallback(metric="bce"),
+        ProfilerCallback(warmup_iterations=1, num_measurements=2, epoch_idx=7),
     ]
 
 

@@ -93,7 +93,7 @@ def _setup(
         callbacks=[
             MonitorCallback(enabled=False),
             TrainingCheckpointCallback(enabled=False),
-            ProfilerCallback(num_measurements=3, warmup_iterations=1),
+            ProfilerCallback(num_measurements=3, warmup_iterations=0),
         ],
         overwrite=True,
     )

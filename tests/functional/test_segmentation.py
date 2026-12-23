@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 import pytest
 from monai.losses import DiceLoss
 
-from clinicadl.callbacks import Callback, ModelCheckpointCallback
+from clinicadl.callbacks import Callback, ModelCheckpointCallback, ProfilerCallback
 from clinicadl.data.dataloader import DataLoader
 from clinicadl.data.datasets import TensorDataset
 from clinicadl.infer import SlicesToImageInferer
@@ -180,6 +180,7 @@ def _train(
                 seed=0,
                 deterministic=True,
             ),
+            callbacks=["chkpt", "val_time_sleep"],
         )
 
 
@@ -231,6 +232,7 @@ def _test(
             seed=0,
             deterministic=True,
         ),
+        callbacks=["profiler"],
     )
 
 
