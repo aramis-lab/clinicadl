@@ -56,6 +56,7 @@ To sum up these steps:
   .. code-block:: bash
 
     git clone git@github.com:<username>/clinicadl.git
+    cd clinicadl
 
 - Create a branch for the feature you want to work on. Since the branch name will
   appear on the pull request, use a meaningful name (e.g. ``fix-something-important``):
