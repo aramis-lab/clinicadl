@@ -112,8 +112,13 @@ jobs:
 
   cpu-functional-test:
     name: Functional tests
-    needs: check-commit
+    needs: [check-commit, cpu-unit-tests, gpu-unit-tests, multi-gpu-unit-tests]
+    # Allow intentional skips (e.g. [only gpu]), but never run after a test failure.
     if: >
+      !cancelled() &&
+      needs.check-commit.result == 'success' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') &&
       github.event.head_commit.author.name != 'dependabot[bot]' &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
       (
@@ -127,6 +132,10 @@ jobs:
       !contains(needs.check-commit.outputs.head-commit-message, '[skip tests]') &&
       !contains(needs.check-commit.outputs.head-commit-message, '[skip functional-tests]') &&
       !contains(needs.check-commit.outputs.head-commit-message, '[only gpu]')
+    # Keep this group in sync with cancel-functional-tests.yml.
+    concurrency:
+      group: clinicadl-functional-${{ github.run_id }}-cpu
+      cancel-in-progress: false
     runs-on:
       - self-hosted
       - functional-tests
@@ -152,8 +161,13 @@ jobs:
 
   gpu-functional-test:
     name: GPU functional tests
-    needs: check-commit
+    needs: [check-commit, cpu-unit-tests, gpu-unit-tests, multi-gpu-unit-tests]
+    # Allow intentional skips (e.g. [only gpu]), but never run after a test failure.
     if: >
+      !cancelled() &&
+      needs.check-commit.result == 'success' &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') &&
       github.event.head_commit.author.name != 'dependabot[bot]' &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
       (
@@ -167,6 +181,10 @@ jobs:
       !contains(needs.check-commit.outputs.head-commit-message, '[skip tests]') &&
       !contains(needs.check-commit.outputs.head-commit-message, '[skip functional-tests]') &&
       !contains(needs.check-commit.outputs.head-commit-message, '[skip gpu]')
+    # Keep this group in sync with cancel-functional-tests.yml.
+    concurrency:
+      group: clinicadl-functional-${{ github.run_id }}-gpu
+      cancel-in-progress: false
     runs-on:
       - self-hosted
       - functional-tests

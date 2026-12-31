@@ -1,0 +1,31 @@
+name: Cancel functional tests
+run-name: Cancel functional tests for run ${{ inputs.test_run_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_run_id:
+        description: "Run ID from the Test workflow URL (dispatch after functional jobs queue)"
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  cancel-cpu:
+    name: Cancel CPU functional tests
+    runs-on: ubuntu-latest
+    concurrency:
+      group: clinicadl-functional-${{ inputs.test_run_id }}-cpu
+      cancel-in-progress: true
+    steps:
+      - run: echo "Superseded the CPU functional test job if it was queued or running."
+
+  cancel-gpu:
+    name: Cancel GPU functional tests
+    runs-on: ubuntu-latest
+    concurrency:
+      group: clinicadl-functional-${{ inputs.test_run_id }}-gpu
+      cancel-in-progress: true
+    steps:
+      - run: echo "Superseded the GPU functional test job if it was queued or running."
