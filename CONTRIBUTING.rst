@@ -108,7 +108,7 @@ Your environment is set. Make the modifications you planned to make:
 
   .. code-block:: bash
 
-    git push origin <branch_name>
+    git push -u origin <branch_name>
 
 Test your modifications
 ~~~~~~~~~~~~~~~~~~~~~~~
