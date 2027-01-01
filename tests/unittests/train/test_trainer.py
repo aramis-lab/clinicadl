@@ -21,6 +21,7 @@ from clinicadl.metrics.config import MetricConfig, MSEMetricConfig
 from clinicadl.train import ComputationalConfig, Trainer
 from clinicadl.transforms import TransformsHandler
 from clinicadl.utils.exceptions import CannotReadJsonError
+from clinicadl.utils.seed import seed_everything_context
 
 MAPS_PATH = Path(__file__).parents[1] / "resources" / "maps_example"
 CAPS_PATH = Path(__file__).parents[1] / "resources" / "bids" / "derivatives" / "caps"
@@ -641,6 +642,19 @@ class TestTrain:
         assert torch.initial_seed() != 7
         assert not os.environ.get("CLINICADL_DETERMINISTIC")
 
+    def test_train_default_computational(self, trainer: Trainer, tmp_path):
+        _add_maps_to_trainer(trainer, tmp_path)
+        trainer._train = Mock()
+        split = Mock()
+        split.index = 2
+
+        with seed_everything_context(seed=7):
+            trainer.train(split)
+            expected = ComputationalConfig()
+
+        assert expected.seed == 7
+        assert trainer._train.call_args.kwargs["computational"] == expected
+
     def test__train(self, trainer: Trainer, custom_metric):
         trainer._metrics = MetricsHandler(loss=custom_metric, my_metric=custom_metric)
         trainer._metrics.init_metrics()
@@ -1153,6 +1167,16 @@ class TestTest:
         warnings.simplefilter.assert_called_once()
         assert torch.initial_seed() != 7
         assert not os.environ.get("CLINICADL_DETERMINISTIC")
+
+    def test_test_default_computational(self, trainer: Trainer):
+        trainer._test = Mock()
+
+        with seed_everything_context(seed=7):
+            trainer.test(model_checkpoint="x", group_name="y")
+            expected = ComputationalConfig()
+
+        assert expected.seed == 7
+        assert trainer._test.call_args.kwargs["computational"] == expected
 
     def test__test(self, custom_metric, trainer: Trainer):
         trainer._maps = Maps(MAPS_PATH)

@@ -343,7 +343,9 @@ class Trainer:
         computational : Optional[ComputationalConfig], default=None
             Computational configuration.
             This is where you can setup high-performance computing features, or a seed to make
-            your training reproducible.
+            your training reproducible.\n
+            By default, a :py:class:`~clinicadl.train.ComputationalConfig` with its default values
+            will be used.
 
         metrics : Optional[Sequence[str]], default=None
             The names of the metric to compute on the validation data. The metrics mentioned
@@ -356,6 +358,9 @@ class Trainer:
         :py:meth:`resume`
             To resume an interrupted training.
         """
+        if computational is None:
+            computational = ComputationalConfig()
+
         self.maps.read()
         self._create_split(split.index)
 
@@ -717,7 +722,7 @@ class Trainer:
         group_name: str,
         metrics: Optional[Sequence[str]] = None,
         dataloader: Optional[DataLoader] = None,
-        computational: ComputationalConfig = ComputationalConfig(),
+        computational: Optional[ComputationalConfig] = None,
     ) -> None:
         """
         To test you model.
@@ -755,9 +760,11 @@ class Trainer:
             If you pass a dataloader, it will be your test data; otherwise, ``Trainer``
             will attempt to load the test data from the :term:`MAPS`.
 
-        computational : ComputationalConfig, default=ComputationalConfig()
+        computational : Optional[ComputationalConfig], default=None
             Computational configuration.
-            This is where you can setup high-performance computing features.
+            This is where you can setup high-performance computing features.\n
+            By default, a :py:class:`~clinicadl.train.ComputationalConfig` with its default values
+            will be used.
 
         Examples
         --------
@@ -800,6 +807,9 @@ class Trainer:
                 model_checkpoint="split-1_best-loss", group_name="adni", dataloader=dataloader
             )  # pass the dataloader if the Trainer cannot read the dataloader associated to "adni"
         """
+        if computational is None:
+            computational = ComputationalConfig()
+
         with self._seed_context(
             computational.seed, computational.deterministic
         ), self._exception_context(), warnings.catch_warnings():
