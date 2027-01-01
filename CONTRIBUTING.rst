@@ -56,6 +56,7 @@ To sum up these steps:
   .. code-block:: bash
 
     git clone git@github.com:<username>/clinicadl.git
+    cd clinicadl
 
 - Create a branch for the feature you want to work on. Since the branch name will
   appear on the pull request, use a meaningful name (e.g. ``fix-something-important``):
@@ -92,7 +93,7 @@ folder:
 
 .. code-block:: bash
 
-    pre-commit install
+    poetry run pre-commit install
 
 From then on, the tools run automatically every time you commit. See
 `Coding style conventions`_ for the details.
@@ -107,7 +108,7 @@ Your environment is set. Make the modifications you planned to make:
 
   .. code-block:: bash
 
-    git push origin <branch_name>
+    git push -u origin <branch_name>
 
 Test your modifications
 ~~~~~~~~~~~~~~~~~~~~~~~
@@ -303,7 +304,7 @@ You can also run all the checks manually on the whole code base:
 
 .. code-block:: bash
 
-    pre-commit run --all-files
+    poetry run pre-commit run --all-files
 
 The hooks also reject malformed JSON (including duplicate keys), except for
 the ``maps_example`` and ``maps_minimal`` test-resource directories, which
@@ -324,9 +325,9 @@ To run just these checks:
 
 .. code-block:: bash
 
-    pre-commit run check-json --all-files
-    pre-commit run check-added-large-files --all-files
-    pre-commit run actionlint --all-files
+    poetry run pre-commit run check-json --all-files
+    poetry run pre-commit run check-added-large-files --all-files
+    poetry run pre-commit run actionlint --all-files
 
 ``check-added-large-files`` checks newly staged files even with ``--all-files``.
 The actionlint hook checks all workflows when a workflow or its configuration
