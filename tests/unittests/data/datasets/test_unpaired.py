@@ -277,6 +277,23 @@ def test_subset():
     assert len(subset) == 1
 
 
+@pytest.mark.parametrize("oversample", [True, False])
+def test_set_epoch_large_values(oversample):
+    """The epoch can be offset by a seed, which can be as large as 2**32 - 1."""
+    dataset = MyDataset([(f"sub-{i:03d}", "ses-M000") for i in range(20)])
+    unpaired = UnpairedDataset([dataset, dataset], oversample=oversample)
+
+    unpaired.set_epoch(2**32 - 1)
+    first = unpaired.mapping
+    unpaired.set_epoch(2**32)
+    second = unpaired.mapping
+
+    for mapping in (first, second):
+        assert sorted(mapping[0]) == sorted(mapping[1]) == list(range(20))
+        assert not mapping[0].equals(mapping[1])
+    assert not first.equals(second)
+
+
 def test_from_json_to_json(tmp_path):
     tensors = TensorDataset(
         TENSORS / "res-1d3x1d2x1d1_src-T1w_conv-T1Masks_description.json"

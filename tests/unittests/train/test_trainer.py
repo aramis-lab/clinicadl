@@ -13,7 +13,8 @@ import torchio as tio
 
 from clinicadl.callbacks import Callback, CallbacksHandler
 from clinicadl.data.dataloader import Batch, CollateFn, DataLoader
-from clinicadl.data.datasets import BidsDataset
+from clinicadl.data.datasets import BidsDataset, Dataset
+from clinicadl.data.structures import Sample
 from clinicadl.io.bids import T1Linear
 from clinicadl.io.maps import Maps
 from clinicadl.metrics import MetricsHandler
@@ -113,6 +114,38 @@ def _simulate_workflow(*args, **kwargs):
     assert torch.initial_seed() == 7
     assert os.environ.get("CLINICADL_DETERMINISTIC") == "true"
     raise ValueError()
+
+
+class ToyDataset(Dataset):
+    def __init__(self, participants):
+        self._df = pd.DataFrame(
+            {
+                "participant_id": [f"sub-{i}" for i in participants],
+                "session_id": "ses-M000",
+            }
+        )
+
+    def __len__(self):
+        return len(self._df)
+
+    def train(self):
+        pass
+
+    def eval(self):
+        pass
+
+    def get_sample_info(self, idx, column):
+        return self.df.iloc[idx][column]
+
+    def __getitem__(self, idx):
+        return Sample(
+            participant_id=self.df.iloc[idx]["participant_id"],
+            session_id=self.df.iloc[idx]["session_id"],
+            image=tio.ScalarImage(tensor=torch.ones(1, 3, 3, 3)),
+            image_path="x",
+            file_type=T1Linear(),
+            label=0.0,
+        )
 
 
 class TestSideMethods:
@@ -230,12 +263,25 @@ class TestSideMethods:
         train_loader = MagicMock()
         train_loader.__len__.return_value = 10
 
-        trainer._reset_epoch(2, train_loader)
+        with patch.dict(os.environ, {"CLINICADL_GLOBAL_SEED": "42"}):
+            trainer._reset_epoch(2, train_loader)
 
         assert trainer.state.current_epoch == 2
         assert trainer.state.num_train_batches == 10
         trainer.model.train.assert_called_once()
-        train_loader.set_epoch.assert_called_once_with(2)
+        train_loader.set_epoch.assert_called_once_with(2 + 42)
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_reset_epoch_no_seed(self, trainer: Trainer):
+        """Without seed, the epoch passed to the dataloader must be random."""
+        train_loader = MagicMock()
+        train_loader.__len__.return_value = 10
+
+        for _ in range(2):
+            trainer._reset_epoch(2, train_loader)
+
+        first, second = (c.args[0] for c in train_loader.set_epoch.call_args_list)
+        assert first != second
 
     def test_reset_validation(self, trainer: Trainer):
         val_loader = MagicMock()
@@ -904,6 +950,64 @@ class TestTrain:
     def test_train_loop_real_gpu(self, trainer: Trainer):
         computational = ComputationalConfig(amp=True, channels_last=True, gpu=True)
         self._real_test(trainer, computational)
+
+    @pytest.mark.parametrize("shuffle", [True, False])
+    @pytest.mark.parametrize("drop_last", [True, False])
+    @pytest.mark.parametrize("last_epoch", [0, 2])  # 2: training is resumed
+    @pytest.mark.parametrize("seed", [0, 2**32 - 1])
+    def test_train_loop_shuffling(
+        self, trainer: Trainer, shuffle, drop_last, last_epoch, seed
+    ):
+        """If shuffle=True, the training samples must be reshuffled at each epoch."""
+        from torch.utils.data import DistributedSampler
+
+        from clinicadl.optim import OptimizationConfig
+        from clinicadl.split import Split
+
+        n_epochs, n_samples, batch_size = 5, 10, 4
+        split = Split(
+            index=0,
+            train_dataset=ToyDataset(range(n_samples)),
+            val_dataset=ToyDataset(range(n_samples, n_samples + 1)),
+        )
+        split.build_train_loader(
+            batch_size=batch_size, shuffle=shuffle, drop_last=drop_last
+        )
+        split.build_val_loader()
+
+        order = {epoch: [] for epoch in range(last_epoch + 1, n_epochs + 1)}
+
+        def _on_batch_start(batch: Batch, **kwargs) -> None:
+            order[trainer.state.current_epoch] += batch.get_field("participant_id")
+
+        trainer.callbacks.callbacks[-3].on_batch_start.side_effect = _on_batch_start
+
+        trainer._validation = Mock()
+        trainer._optim_config = OptimizationConfig(num_epochs=n_epochs)
+        trainer._model = _setup_real_model()
+        trainer._reset_train(split, metrics=Mock(), optimizers={"opt": Mock()})
+        trainer.state.current_epoch = last_epoch
+        computational = ComputationalConfig(amp=False, gpu=False, seed=seed)
+
+        with trainer._seed_context(computational.seed, deterministic=False):
+            trainer._train_loop(
+                split,
+                trainer._model.build_optimizers(),
+                computational.get_scaler(),
+                metrics=Mock(),
+                computational=computational,
+            )
+
+        sampler = DistributedSampler(
+            range(n_samples), num_replicas=1, rank=0, shuffle=shuffle
+        )
+        n_seen = n_samples // batch_size * batch_size if drop_last else n_samples
+        for epoch, participants in order.items():
+            sampler.set_epoch(epoch + seed)
+            assert participants == [f"sub-{i}" for i in sampler][:n_seen]
+
+        if shuffle:
+            assert len(set(map(tuple, order.values()))) > 1
 
     def _real_test(self, trainer: Trainer, computational: ComputationalConfig):
         from clinicadl.optim import OptimizationConfig

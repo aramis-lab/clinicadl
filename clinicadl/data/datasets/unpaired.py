@@ -7,6 +7,7 @@ from pydantic import field_validator
 from torch.nn import UninitializedParameter
 
 from clinicadl.utils.dictionary.words import DATASET_ID
+from clinicadl.utils.seed import MAX_SEED_VALUE
 
 from ..structures import Sample
 from .base import Dataset
@@ -336,8 +337,8 @@ class UnpairedDataset(CollectionDataset):
 
             indices = indices.sample(
                 frac=1.0,
-                random_state=self.epoch
-                + i * 1000,  # different shuffling for every dataset
+                # different shuffling for every dataset
+                random_state=(self.epoch + i * 1000) % (MAX_SEED_VALUE + 1),
                 ignore_index=True,
             )
             indices = (
