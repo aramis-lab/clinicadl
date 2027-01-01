@@ -15,7 +15,7 @@ class ComputationalConfig(ClinicaDLConfig):
 
     Parameters
     ----------
-    gpu : bool, default=False
+    gpu : bool, default=True
         Whether to use a GPU.
     non_blocking : bool, default=True
         Behavior to adopt when sending data or the model to a GPU:
