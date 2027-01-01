@@ -99,7 +99,10 @@ class Model(JsonReaderWriter, ABC, nn.Module):
         :py:meth:`backward_step`.
 
         .. note::
-            ``ClinicaDL`` takes care of zeroing gradients after this step.
+            ``ClinicaDL`` takes care of zeroing gradients after this step. If gradient clipping is
+            requested in :py:class:`~clinicadl.optim.OptimizationConfig`, ``ClinicaDL`` also takes care of it
+            before this step, including unscaling the gradients (``grad_scaler.unscale_``), so this must
+            not be done here.
 
         Parameters
         ----------

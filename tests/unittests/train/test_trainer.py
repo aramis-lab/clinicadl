@@ -14,6 +14,7 @@ import torchio as tio
 from clinicadl.callbacks import Callback, CallbacksHandler
 from clinicadl.data.dataloader import Batch, CollateFn, DataLoader
 from clinicadl.data.datasets import BidsDataset
+from clinicadl.data.structures import DataPoint
 from clinicadl.io.bids import T1Linear
 from clinicadl.io.maps import Maps
 from clinicadl.metrics import MetricsHandler
@@ -366,16 +367,29 @@ class TestSideMethods:
             next(iter(trainer._model.parameters())),
         )
 
-    @patch("torch.nn.utils.clip_grad_norm_", Mock())
+    @patch("torch.nn.utils.clip_grad_norm_", Mock(return_value=torch.tensor(1.0)))
     @patch("torch.nn.utils.clip_grad_value_", Mock())
     def test_clip_gradients(self, trainer: Trainer):
+        optimizers = {"opt1": Mock(), "opt2": Mock()}
+        grad_scaler = Mock()
         trainer.model.parameters = Mock(return_value="parameters")
-        trainer.optimization.clip_grad_norm = 1.7
-        trainer.optimization.grad_norm_type = -1.5
+        trainer.optimization.clip_grad_norm = None
         trainer.optimization.clip_grad_value = None
 
-        trainer._clip_gradients()
+        trainer._clip_gradients(optimizers, grad_scaler)
 
+        grad_scaler.unscale_.assert_not_called()
+        torch.nn.utils.clip_grad_norm_.assert_not_called()
+        torch.nn.utils.clip_grad_value_.assert_not_called()
+        trainer.optimization.clip_grad_norm = 1.7
+        trainer.optimization.grad_norm_type = -1.5
+
+        trainer._clip_gradients(optimizers, grad_scaler)
+
+        assert grad_scaler.unscale_.call_args_list == [
+            call(optimizers["opt1"]),
+            call(optimizers["opt2"]),
+        ]
         torch.nn.utils.clip_grad_norm_.assert_called_once_with(
             "parameters", max_norm=1.7, norm_type=-1.5
         )
@@ -384,7 +398,7 @@ class TestSideMethods:
         trainer.optimization.clip_grad_norm = None
         trainer.optimization.clip_grad_value = 0.7
 
-        trainer._clip_gradients()
+        trainer._clip_gradients(optimizers, grad_scaler)
 
         torch.nn.utils.clip_grad_norm_.assert_not_called()
         torch.nn.utils.clip_grad_value_.assert_called_once_with(
@@ -393,10 +407,43 @@ class TestSideMethods:
         torch.nn.utils.clip_grad_value_.reset_mock()
         trainer.optimization.clip_grad_norm = 1.7
 
-        trainer._clip_gradients()
+        trainer._clip_gradients(optimizers, grad_scaler)
 
         torch.nn.utils.clip_grad_norm_.assert_called_once()
-        torch.nn.utils.clip_grad_norm_.assert_called_once()
+        torch.nn.utils.clip_grad_value_.assert_called_once()
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf")])
+    @pytest.mark.parametrize("clipping", ["clip_grad_norm", "clip_grad_value"])
+    def test_clip_gradients_not_finite(
+        self, clipping: str, value: float, trainer: Trainer
+    ):
+        """
+        With AMP, if the gradients of an optimizer are not finite, its step is skipped, and
+        the weights updated by the other optimizers must remain finite.
+        """
+        from clinicadl.optim import OptimizationConfig
+
+        network = nn.ModuleList([nn.Linear(1, 1), nn.Linear(1, 1)])
+        initial_weight = network[0].weight.detach().clone()
+        optimizers = {
+            str(i): torch.optim.SGD(layer.parameters(), lr=1.0)
+            for i, layer in enumerate(network)
+        }
+        grad_scaler = torch.amp.GradScaler("cpu")
+        loss = sum(layer(torch.ones(1, 1)).sum() for layer in network)
+        grad_scaler.scale(loss).backward()
+        network[0].weight.grad.fill_(value)
+
+        trainer._model = network
+        trainer._optim_config = OptimizationConfig(**{clipping: 1.0})
+        trainer._clip_gradients(optimizers, grad_scaler)
+        for optimizer in optimizers.values():
+            grad_scaler.step(optimizer)
+        grad_scaler.update()
+
+        assert torch.equal(network[0].weight, initial_weight)
+        assert torch.isfinite(network[1].weight).all()
+        assert grad_scaler.get_scale() == 2.0**15  # halved because of the skipped step
 
     def test_call_event(self, trainer: Trainer):
         e = ValueError()
@@ -925,6 +972,58 @@ class TestTrain:
 
         trainer._train_loop(
             split, optimizers, scaler, metrics=Mock(), computational=computational
+        )
+
+    @pytest.mark.parametrize("amp", [False, True])
+    @pytest.mark.parametrize("clipping", ["clip_grad_norm", "clip_grad_value"])
+    def test_clip_gradients_real(self, amp: bool, clipping: str, trainer: Trainer):
+        """
+        Clipping must have the same effect with and without AMP, i.e. it must be
+        applied on the true gradients, and not on the scaled ones.
+        """
+        from clinicadl.models import SupervisedModel
+        from clinicadl.optim import OptimizationConfig
+        from clinicadl.optim.optimizers.config import SGDConfig
+
+        network = nn.Sequential(nn.Flatten(), nn.Linear(27, 1))
+        nn.init.zeros_(network[1].weight)
+        nn.init.zeros_(network[1].bias)
+        batch = Batch(
+            [
+                DataPoint(
+                    image=tio.ScalarImage(tensor=torch.ones(1, 3, 3, 3)),
+                    participant_id="sub-0",
+                    session_id="ses-0",
+                    label=1.0,
+                )
+            ]
+        )  # so the true gradient is -2 for every parameter
+        split = Mock()
+        split.train_loader = MagicMock()
+        split.train_loader.__len__.return_value = 1
+        split.train_loader.__iter__.return_value = [batch]
+        computational = ComputationalConfig(amp=amp, channels_last=False, gpu=False)
+
+        trainer._validation = Mock()
+        trainer._optim_config = OptimizationConfig(num_epochs=1, **{clipping: 0.5})
+        trainer._model = SupervisedModel(
+            network=network, loss=nn.MSELoss(), optimizer=SGDConfig(lr=1.0)
+        )
+        trainer.state.current_epoch = 0
+
+        trainer._train_loop(
+            split,
+            trainer._model.build_optimizers(),
+            computational.get_scaler(),
+            metrics=Mock(),
+            computational=computational,
+        )
+
+        # with lr=1 and weights initialized to 0, the weights are the opposite of the clipped gradient
+        weights = torch.cat([p.detach().flatten() for p in network.parameters()])
+        expected = 0.5 if clipping == "clip_grad_value" else 0.5 / len(weights) ** 0.5
+        torch.testing.assert_close(
+            weights, torch.full_like(weights, expected), rtol=1e-4, atol=0
         )
 
 

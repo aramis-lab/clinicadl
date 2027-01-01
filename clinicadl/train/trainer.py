@@ -528,7 +528,7 @@ class Trainer:
                         grad_scaler=grad_scaler,
                     )
 
-                    self._clip_gradients()
+                    self._clip_gradients(optimizers, grad_scaler)
 
                     self.model.optimization_step(
                         optimizers=optimizers, grad_scaler=grad_scaler
@@ -1090,21 +1090,38 @@ class Trainer:
         self.model.load_state_dict(state_dict)
 
     def _clip_gradients(
-        self,
+        self, optimizers: dict[str, Optimizer], grad_scaler: GradScaler
     ) -> None:
         """
-        To clip gradients.
+        Clips gradients.
+
+        If ``grad_scaler`` is enabled, the gradients are scaled, so they must be unscaled
+        first. Otherwise, the thresholds would be applied to the scaled gradients.
         """
+        if (
+            self.optimization.clip_grad_value is None
+            and self.optimization.clip_grad_norm is None
+        ):
+            return
+
+        for optimizer in optimizers.values():
+            grad_scaler.unscale_(optimizer)
+
         if self.optimization.clip_grad_value is not None:
             torch.nn.utils.clip_grad_value_(
                 self.model.parameters(), clip_value=self.optimization.clip_grad_value
             )
         if self.optimization.clip_grad_norm is not None:
-            torch.nn.utils.clip_grad_norm_(
+            total_norm = torch.nn.utils.clip_grad_norm_(
                 self.model.parameters(),
                 max_norm=self.optimization.clip_grad_norm,
                 norm_type=self.optimization.grad_norm_type,
             )
+            if grad_scaler.is_enabled() and not torch.isfinite(total_norm):
+                # 'grad_scaler' only skips the optimizers whose gradients were not finite when
+                # they were unscaled, but norm clipping has just modified all the gradients. So,
+                # the gradients are removed to skip this step for all the optimizers
+                self.model.zero_grad(set_to_none=True)
 
     def _call_event(self, event: Event, **kwargs):
         """
