@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import warnings
 from collections.abc import Sequence
 from contextlib import contextmanager, nullcontext
@@ -41,7 +42,11 @@ from clinicadl.utils.exceptions import (
     CannotReadJsonFieldError,
     add_note,
 )
-from clinicadl.utils.seed import seed_everything_context
+from clinicadl.utils.seed import (
+    GLOBAL_SEED,
+    MAX_SEED_VALUE,
+    seed_everything_context,
+)
 
 if TYPE_CHECKING:
     from torch.amp.grad_scaler import GradScaler
@@ -494,11 +499,14 @@ class Trainer:
             if self.state.should_stop:
                 break
 
-            self._reset_epoch(epoch, train_loader=split.train_loader)
+            # 'split.train_loader' builds a new dataloader at each access, so it is accessed only
+            # once: 'set_epoch' must be called on the dataloader that is iterated on
+            train_loader = split.train_loader
+            self._reset_epoch(epoch, train_loader=train_loader)
 
             self._call_event(Event.EPOCH_START)
 
-            for batch_idx, batch in enumerate(split.train_loader, start=1):
+            for batch_idx, batch in enumerate(train_loader, start=1):
                 self.state.current_train_batch = batch_idx
 
                 self._call_event(Event.BATCH_START, batch=batch)
@@ -992,7 +1000,12 @@ class Trainer:
         """
         self.state.reset_epoch(current_epoch=epoch, train_loader=train_loader)
         self.model.train()
-        train_loader.set_epoch(epoch)
+
+        # the shuffling depends on the global seed, which is equal to 'computational.seed' if the
+        # user passed a seed. Without global seed, the data are shuffled randomly
+        if (seed := os.environ.get(GLOBAL_SEED)) is None:
+            seed = torch.randint(MAX_SEED_VALUE, size=()).item()
+        train_loader.set_epoch(epoch + int(seed))
 
     def _reset_validation(
         self, val_loader: DataLoader, metrics: MetricsHandler
